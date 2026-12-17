@@ -16,21 +16,21 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 
 ## 插件
 
-`scripts/run_pytest.sh` 从 `PLUGINS` 数组用 `-p` 加载以下插件：
+`python/run_pytest.py` 从 `PLUGINS` 列表用 `-p` 加载以下插件：
 
 | 插件 | 作用 | 何时关闭 |
 |---|---|---|
-| `zl_bench.plugins.parallel_warmup` | 设 `PARALLEL_WARMUP_GPUS=N` 时把 autotune sweep 放到 N 张可见设备上（见[多卡并行 sweep](#多卡并行-sweep)） | 无需关闭：不设该变量即不起作用 |
-| `zl_bench.plugins.seed` | 固定 random、numpy、torch 的种子，数据相关算子（sort、topk 等）的输入逐字节一致 | 不关 |
-| `zl_bench.plugins.shape_override` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
-| `zl_bench.plugins.autotune_record` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
-| `zl_bench.plugins.graph_timing` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；回退时打标记（见[计时](#计时)） | 需要与别人的普通 `do_bench` 数字对齐时 |
-| `zl_bench.plugins.pretty_report` | 把结果表中所有行都相同的输入折叠起来并着色；列名和 `SUCCESS`/`FAILED`/`SKIPPED` 字样保持上游原样，日志解析不受影响 | 需要与上游原始表格逐字一致时 |
-| `zl_bench.plugins.ir_dump` | 记录每个编译变体、它在各 shape 下的实际使用和每个结果行运行过的 kernel，退出时写出 `ir/`、`ttir/` 与 `rows.tsv`（见 [IR 落盘](#ir-落盘)） | 不关 |
+| `python/parallel_warmup.py` | 设 `PARALLEL_WARMUP_GPUS=N` 时把 autotune sweep 放到 N 张可见设备上（见[多卡并行 sweep](#多卡并行-sweep)） | 无需关闭：不设该变量即不起作用 |
+| `python/seed.py` | 固定 random、numpy、torch 的种子，数据相关算子（sort、topk 等）的输入逐字节一致 | 不关 |
+| `python/shape_override.py` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
+| `python/autotune_record.py` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
+| `python/graph_timing.py` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；回退时打标记（见[计时](#计时)） | 需要与别人的普通 `do_bench` 数字对齐时 |
+| `python/pretty_report.py` | 把结果表中所有行都相同的输入折叠起来并着色；列名和 `SUCCESS`/`FAILED`/`SKIPPED` 字样保持上游原样，日志解析不受影响 | 需要与上游原始表格逐字一致时 |
+| `python/ir_dump.py` | 记录每个编译变体、它在各 shape 下的实际使用和每个结果行运行过的 kernel，退出时写出 `ir/`、`ttir/` 与 `rows.tsv`（见 [IR 落盘](#ir-落盘)） | 不关 |
 
 ## 后端
 
-zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不是假定 NVIDIA。`zl_bench/backends.py` 是唯一了解厂商差异的地方：
+zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不是假定 NVIDIA。`python/backends.py` 是唯一了解厂商差异的地方：
 
 | 厂商 | torch 设备 API | 可见性环境变量（依次读取，绑定时全部设置） | 查询命令 | FlagTree target / 最终产物 |
 |---|---|---|---|---|
@@ -94,7 +94,7 @@ kernel 源码、`tune_configs.yaml`、expand yaml 或 `USE_FLAGTUNE` 改变会�
 
 ### capture 前预热
 
-上游 `--mode kernel` 用 `triton.testing.do_bench` 计时。在后端设备 API 提供 graph capture 时，`zl_bench.plugins.graph_timing` 把它换成照 `triton.testing.do_bench_cudagraph` 实现的 graph 计时：一张 graph 里连续展开覆盖 100 ms 重复预算的调用，replay 10 次，取单次调用的中位数。测的是去掉 launch 开销的 kernel 时间。（上游自带的 `--mode cudagraph` 既不预热也不回退，所以不用。）没有 graph capture 的后端保留后端自适应的 `triton.testing.do_bench`，仍用 `timing_scope` 标记被测区间。
+上游 `--mode kernel` 用 `triton.testing.do_bench` 计时。在后端设备 API 提供 graph capture 时，`python/graph_timing.py` 把它换成照 `triton.testing.do_bench_cudagraph` 实现的 graph 计时：一张 graph 里连续展开覆盖 100 ms 重复预算的调用，replay 10 次，取单次调用的中位数。测的是去掉 launch 开销的 kernel 时间。（上游自带的 `--mode cudagraph` 既不预热也不回退，所以不用。）没有 graph capture 的后端保留后端自适应的 `triton.testing.do_bench`，仍用 `timing_scope` 标记被测区间。
 
 `do_bench_cudagraph` 只预热 5 次，对首次调用要编译 autotune config、做 libtuner 选择或 JIT 初始化的算子远远不够。这些一次性开销漏进捕获的 graph 或第一个计时迭代时，latency 在不同运行之间抖动；M=1 的多 kernel 路径上，首轮可能只有稳态的三分之一左右。因此插件依次：
 
@@ -128,12 +128,12 @@ capture 耗时与 graph 里的调用次数成正比，而有些算子每次调�
 
 ## IR 落盘
 
-`zl_bench.plugins.ir_dump` 作用于本次运行独立的 Triton 缓存，以每个编译 kernel 的缓存目录为键：
+`python/ir_dump.py` 作用于本次运行独立的 Triton 缓存，以每个编译 kernel 的缓存目录为键：
 
 - **编译监听**：在每个 kernel 旁写一个 `__constexprs.json`，记录 constexpr 取值、签名 dtype、逐参数特化（如 `tt.divisibility`）以及后端的编译 stage 顺序，因为单看主 IR 分不出是哪个 autotune 变体。
-- **shape 跟踪**：发布当前正在喂入的 shape。上游有两条输入路径：传统的 `get_input_iter` 生成器，以及 Case API（`supports_cases()` 为真时走 `get_case_iter` + `build_inputs`，如 `UnaryPointwiseBenchmark`、`BlasBenchmark` 族）。两条都被包装，且是原地包装，上游 `supports_cases()` 的身份判断照常成立，生成的 shape 标签一致。标签是 shape 各维用 `x` 连接；嵌套的 shape（如 `[input_shape, output_size]`）内层各维用 `-` 连接（`2-256-14-14x7-7`），超过 120 个字符的标签会被截断并以摘要结尾。传统路径上，标签是迭代器遍历 `self.shapes` 时当前走到的 shape：`get_input_iter` 运行期间，`self.shapes` 是一个会在遍历到每个 shape 时上报的列表（`shape_scope`），所以一个 shape 产出多个输入时它们都得到这个标签，按输入个数去数就做不到。`zl_bench.plugins.shape_override` 用 yaml 喂入的迭代器以同样的方式上报那些 shape。不遍历 shape 的迭代器（写死的用例列表），或在第一个输入之前就把 shape 全部走完的，第 i 个输入的标签是 `input<i>`：不指向任何 shape，好过指错。标签用来命名 `ir/` 下的目录并填 `shape` 列，某一行运行了哪些 kernel 与它无关。
+- **shape 跟踪**：发布当前正在喂入的 shape。上游有两条输入路径：传统的 `get_input_iter` 生成器，以及 Case API（`supports_cases()` 为真时走 `get_case_iter` + `build_inputs`，如 `UnaryPointwiseBenchmark`、`BlasBenchmark` 族）。两条都被包装，且是原地包装，上游 `supports_cases()` 的身份判断照常成立，生成的 shape 标签一致。标签是 shape 各维用 `x` 连接；嵌套的 shape（如 `[input_shape, output_size]`）内层各维用 `-` 连接（`2-256-14-14x7-7`），超过 120 个字符的标签会被截断并以摘要结尾。传统路径上，标签是迭代器遍历 `self.shapes` 时当前走到的 shape：`get_input_iter` 运行期间，`self.shapes` 是一个会在遍历到每个 shape 时上报的列表（`shape_scope`），所以一个 shape 产出多个输入时它们都得到这个标签，按输入个数去数就做不到。`python/shape_override.py` 用 yaml 喂入的迭代器以同样的方式上报那些 shape。不遍历 shape 的迭代器（写死的用例列表），或在第一个输入之前就把 shape 全部走完的，第 i 个输入的标签是 `input<i>`：不指向任何 shape，好过指错。标签用来命名 `ir/` 下的目录并填 `shape` 列，某一行运行了哪些 kernel 与它无关。
 - **启动跟踪**：按 (kernel, shape) 统计启动次数，`Autotuner._bench` 内外分开计数。在 sweep 之外运行过至少一次的变体才算"用到"。
-- **行追踪**：上游为每个结果行创建一个 `BenchmarkMetrics`，几乎所有 benchmark 都是在测量该行之前创建。从这时起到下一个输入构造之前，在 sweep 之外、且在被计时函数内部的每次启动都归这一行；`timing_scope` 标记被计时函数，计时框架自己的启动（如 capture 开始时 torch 发出的 fill）不算在内。先测量、后建行的 benchmark 也能跟上：为这个输入在计时函数里启动、而当时还没有当前行的 kernel，归给接下来建的那一行。打印结果表时按打印顺序记下它的各行。`rows.tsv` 按 (op_name, dtype) 表与 `run.log` 里的行号，列出 shape 标签和该行运行过的 kernel 的 cache hash。没有任何 kernel 是在计时函数里启动的行（自带计时框架的 benchmark，或不加载 `zl_bench.plugins.graph_timing` 的运行）取它作为当前行期间的所有启动，没有的话取建行之前为它的输入所做的启动，标为 `scope=row`。其中可能包含只用于构造输入的 kernel，偏向于把一行判为有变化。最终没有任何 kernel 的行就是没有启动 kernel（小输入可能走不经过 Triton 的路径）；门控只有在该运行用到的每个变体都能在某一行里找到时才放行这样的行。
+- **行追踪**：上游为每个结果行创建一个 `BenchmarkMetrics`，几乎所有 benchmark 都是在测量该行之前创建。从这时起到下一个输入构造之前，在 sweep 之外、且在被计时函数内部的每次启动都归这一行；`timing_scope` 标记被计时函数，计时框架自己的启动（如 capture 开始时 torch 发出的 fill）不算在内。先测量、后建行的 benchmark 也能跟上：为这个输入在计时函数里启动、而当时还没有当前行的 kernel，归给接下来建的那一行。打印结果表时按打印顺序记下它的各行。`rows.tsv` 按 (op_name, dtype) 表与 `run.log` 里的行号，列出 shape 标签和该行运行过的 kernel 的 cache hash。没有任何 kernel 是在计时函数里启动的行（自带计时框架的 benchmark，或不加载 `python/graph_timing.py` 的运行）取它作为当前行期间的所有启动，没有的话取建行之前为它的输入所做的启动，标为 `scope=row`。其中可能包含只用于构造输入的 kernel，偏向于把一行判为有变化。最终没有任何 kernel 的行就是没有启动 kernel（小输入可能走不经过 Triton 的路径）；门控只有在该运行用到的每个变体都能在某一行里找到时才放行这样的行。
 - **二进制**：`rows.tsv` 还按 kernel 的顺序为每一行列出各 kernel 二进制的指纹（见[对照组与误报](#对照组与误报)）。cache hash 不能用于此：它覆盖编译器自身的源码，任意两个构建之间都不同。
 - **退出时落盘**：每个用到的变体，后端主 IR（`ttir` 之后的第一个 stage：GPU 后端为 ttgir，Ascend 为 ttadapter 等；后端直接降到二进制时为 `ttir` 自身）写到 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>`，ttir 和 Triton 的 metadata json 写到 `ttir/<cache hash>/`。sweep 落选者只记在 `ir/index.tsv` 里。在进程退出而不是 session 结束时落盘，会话因报错结束的运行也能留下 IR；进程被杀（段错误、abort、超时）则不会留下。`rows.tsv` 最先、单独写出，体积大得多的 IR 拷贝失败（`IR_DUMP_FAILED`）时不会连带丢掉行到 kernel 的映射；同一 run 目录里上一次尝试留下的 `ir/`、`ttir/`（以及旧的 `ttgir/`）会先删掉：批量运行在同一个目录里重试，第一次尝试的变体不属于这次运行。
 
@@ -147,7 +147,7 @@ capture 耗时与 graph 里的调用次数成正比，而有些算子每次调�
 
 每一轮里每个算子的两侧各运行一次，都是带独立 Triton 缓存的新进程，每个结果行每侧得到一个 latency。单次测量内部插件已经取了 10 次 graph replay 的中位数；轮与轮之间剩下的是运行间噪声：GPU 频率和温度、显存布局、这一轮分到哪张卡。判定要胜过的正是这部分噪声，所以重复的单位是轮，而不是 replay。
 
-A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器各卡之间几个百分点）和缓慢漂移；轮流决定哪一侧先跑，抵消 L2 预热、频率爬升这类先后顺序带来的影响。一轮只作为这样的一对来使用：某一侧失败时，`zl_bench/tools/ab_run.py` 把这一轮的两侧一起重跑，并先删掉上一次尝试留在该轮 `ops_status.csv` 里的行，这样重跑在跑完一侧后被打断时，这一轮不会被当成已完成。两侧落在不同卡上的轮次（各轮 `ops_status.csv` 的 `gpu` 列），以及只有一侧有行的轮次，`zl_bench/tools/ab_compare.py` 不计入。测完一部分行之后才失败的一侧算是跑完了：这些行计入，标为 `failed_side`，在复测时算弱证据。
+A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器各卡之间几个百分点）和缓慢漂移；轮流决定哪一侧先跑，抵消 L2 预热、频率爬升这类先后顺序带来的影响。一轮只作为这样的一对来使用：某一侧失败时，`python/ab_run.py` 把这一轮的两侧一起重跑，并先删掉上一次尝试留在该轮 `ops_status.csv` 里的行，这样重跑在跑完一侧后被打断时，这一轮不会被当成已完成。两侧落在不同卡上的轮次（各轮 `ops_status.csv` 的 `gpu` 列），以及只有一侧有行的轮次，`python/ab_compare.py` 不计入。测完一部分行之后才失败的一侧算是跑完了：这些行计入，标为 `failed_side`，在复测时算弱证据。
 
 ### 判定规则
 
@@ -178,19 +178,19 @@ A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器�
 
 门控的结论是一个预测：它用记录下的编译选项，在两个构建上编译了记录下的变体。对照组成立的前提是两侧实际启动的就是门控编译的东西，而这个前提可能在日志里没有任何标记的情况下不成立。算子库可能只在编译器支持时才设置某个编译选项：FlagGems-vllm 在认识该选项的 FlagTree 上用 `num_stages=2, pipeline_merge_loads="any"` 启动 `_qsa_sparse_paged_gqa_kernel`，在不认识的 FlagTree 上用 `num_stages=3`，TTIR 相同。用旧构建做的记录里只有后一种变体；门控在两个构建上重编译它，得到同一个二进制，于是放行该 benchmark 的全部 18 行，而其中 12 行新构建那一侧测的是另一个 kernel。这些行会被排除在结果之外，它们的差异最多以“误报”的形式露面。
 
-所以证据由运行自己携带。`rows.tsv` 为每个结果行记录它启动的每个 kernel 的指纹：kernel 名、最终二进制产物的代码和启动器读取的 launch 元数据（`zl_bench/binary_id.py`）。行号信息不计入，因为 ELF 镜像按路径记录源文件，其中包括 Triton 安装目录里的文件，两个位于不同目录的构建产出的二进制只在 `.debug_line` 上不同；非 ELF 的厂商容器按整文件取摘要。`zl_bench/tools/ab_compare.py --gate` 逐轮比较两侧的指纹：门控放行、但任一轮两侧运行了不同二进制的行为 **diverged**，与有变化的行一样算作结果。门控放行的行，在每一轮两侧二进制都一致时，或运行没有记录指纹且没有 replay 回退时，才是对照组；某次运行无法确定该行启动了什么（`?`），或有 replay 回退又没有指纹时，为 unknown。`zl_bench/tools/ir_gate.py` 会提前指出这种情况：某个构建有记录或另一个构建没有的编译选项时给出警告，算子库正是在这种时候可能有上述行为。
+所以证据由运行自己携带。`rows.tsv` 为每个结果行记录它启动的每个 kernel 的指纹：kernel 名、最终二进制产物的代码和启动器读取的 launch 元数据（`python/binary_id.py`）。行号信息不计入，因为 ELF 镜像按路径记录源文件，其中包括 Triton 安装目录里的文件，两个位于不同目录的构建产出的二进制只在 `.debug_line` 上不同；非 ELF 的厂商容器按整文件取摘要。`python/ab_compare.py --gate` 逐轮比较两侧的指纹：门控放行、但任一轮两侧运行了不同二进制的行为 **diverged**，与有变化的行一样算作结果。门控放行的行，在每一轮两侧二进制都一致时，或运行没有记录指纹且没有 replay 回退时，才是对照组；某次运行无法确定该行启动了什么（`?`），或有 replay 回退又没有指纹时，为 unknown。`python/ir_gate.py` 会提前指出这种情况：某个构建有记录或另一个构建没有的编译选项时给出警告，算子库正是在这种时候可能有上述行为。
 
 ### 补轮与全新轮次
 
 `--until-decided` 给有 undecided 行的算子补轮。每补一次就重新检验，会让误报率略有上升（序贯检验）；对照组得到同样的补轮，能看出上升了多少。
 
-接近阈值或只靠少数几轮判定的行，是用同一批样本既挑出来又判定的，小效应会被高估（赢家诅咒）。办法是独立复测：`zl_bench/tools/ab_run.py --add-rounds N` 跑 N 个新轮次，`zl_bench/tools/ab_compare.py --confirm` 只用这些新轮次判定每个 faster/slower 行，按原方向做单侧检验，α = 0.05，两种检验任一通过即可：秩检验，或新轮次全部同向。不论原判定来自哪种检验，两者都可以用来确认：由配对判定的行，其样本本来就重叠，新轮次里也一样，只靠秩检验永远确认不了。用单侧检验是因为方向在新数据产生之前就已确定；两次检验都通过的行，只有两次都误报才是假阳性，新轮次相互独立，这种情况很少。确认成立的行报告全部轮次上的 gap；没能复现的行改为 undecided 而不是 same，因为真实的小效应也可能在少数几轮里没测出来。新轮次太少、无论结果如何都到不了 0.05 时，既不能确认也不能否定，报告为 `too_few_rounds`，该行保持原判定：单侧检验下，n 轮用秩检验最小只能到 1/C(2n, n)（3 轮 0.05，4 轮 0.014），用配对最小到 1/2ⁿ（4 轮 0.0625，5 轮 0.031）。所以 3 轮无论结果如何都不能确认（样本有并列值时，秩检验的正态近似可能给出比这个下限更小的 p；先检查下限），4 轮只有在两侧样本完全分开时才能确认，4 轮全部同向但有重叠的同样报告为 `too_few_rounds`。
+接近阈值或只靠少数几轮判定的行，是用同一批样本既挑出来又判定的，小效应会被高估（赢家诅咒）。办法是独立复测：`python/ab_run.py --add-rounds N` 跑 N 个新轮次，`python/ab_compare.py --confirm` 只用这些新轮次判定每个 faster/slower 行，按原方向做单侧检验，α = 0.05，两种检验任一通过即可：秩检验，或新轮次全部同向。不论原判定来自哪种检验，两者都可以用来确认：由配对判定的行，其样本本来就重叠，新轮次里也一样，只靠秩检验永远确认不了。用单侧检验是因为方向在新数据产生之前就已确定；两次检验都通过的行，只有两次都误报才是假阳性，新轮次相互独立，这种情况很少。确认成立的行报告全部轮次上的 gap；没能复现的行改为 undecided 而不是 same，因为真实的小效应也可能在少数几轮里没测出来。新轮次太少、无论结果如何都到不了 0.05 时，既不能确认也不能否定，报告为 `too_few_rounds`，该行保持原判定：单侧检验下，n 轮用秩检验最小只能到 1/C(2n, n)（3 轮 0.05，4 轮 0.014），用配对最小到 1/2ⁿ（4 轮 0.0625，5 轮 0.031）。所以 3 轮无论结果如何都不能确认（样本有并列值时，秩检验的正态近似可能给出比这个下限更小的 p；先检查下限），4 轮只有在两侧样本完全分开时才能确认，4 轮全部同向但有重叠的同样报告为 `too_few_rounds`。
 
 ## shape 覆盖
 
-上游在 `Benchmark.set_shapes()` 里读取 shape，回退顺序是 op_name 键 → MRO 类名键 → 基类 `DEFAULT_SHAPES`，但相当一部分 benchmark 绕开了这一步。`zl_bench.plugins.shape_override` 补上三处缺口，每处都复用该类自己的输入构造，只换 shape 来源，被测 kernel 不变；yaml 里没有条目的算子保持上游 shape。
+上游在 `Benchmark.set_shapes()` 里读取 shape，回退顺序是 op_name 键 → MRO 类名键 → 基类 `DEFAULT_SHAPES`，但相当一部分 benchmark 绕开了这一步。`python/shape_override.py` 补上三处缺口，每处都复用该类自己的输入构造，只换 shape 来源，被测 kernel 不变；yaml 里没有条目的算子保持上游 shape。
 
-一份 shape 集同时服务两个仓库和各个厂商，而同一个名字在各处不一定是同一个东西：`fused_recurrent_gated_delta_rule` 在两个仓库里都是 op_name，在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，哪一方拿到另一方的条目都会解包失败；有些 benchmark 还需要厂商相关的 shape。因此键可以加限定：`vllm:<名字>` 限定仓库，`ascend:<名字>` 限定厂商，`vllm@mthreads:<名字>` 限定该仓库在该厂商上；优先级为普通 < 仓库 < 厂商 < 仓库@厂商。上游自己读取文件，不认识限定键，所以 `scripts/run_pytest.sh` 把 shape 集按被测仓库和探测到的厂商解析（`zl_bench/tools/shape_set.py`；只有集合确实使用厂商限定时才探测厂商）后交给上游，并存档为本次运行的 `shapes.yaml`。`zl_bench/tools/gen_inventory.py --refresh-shapes` 首次并入某个 core_shapes 键时，如果另一个仓库也用这个名字却没有定义这个键，或者定义了不同的 shape，就给它加限定；集合里已有的键保持原来的形式。
+一份 shape 集同时服务两个仓库和各个厂商，而同一个名字在各处不一定是同一个东西：`fused_recurrent_gated_delta_rule` 在两个仓库里都是 op_name，在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，哪一方拿到另一方的条目都会解包失败；有些 benchmark 还需要厂商相关的 shape。因此键可以加限定：`vllm:<名字>` 限定仓库，`ascend:<名字>` 限定厂商，`vllm@mthreads:<名字>` 限定该仓库在该厂商上；优先级为普通 < 仓库 < 厂商 < 仓库@厂商。上游自己读取文件，不认识限定键，所以 `python/run_pytest.py` 把 shape 集按被测仓库和探测到的厂商解析（`python/shape_set.py`；只有集合确实使用厂商限定时才探测厂商）后交给上游，并存档为本次运行的 `shapes.yaml`。`python/gen_inventory.py --refresh-shapes` 首次并入某个 core_shapes 键时，如果另一个仓库也用这个名字却没有定义这个键，或者定义了不同的 shape，就给它加限定；集合里已有的键保持原来的形式。
 
 1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同。随后会重新应用上游的反向 shape 上限（`MAX_BACKWARD_ELEMENTS`）。
 2. **`get_input_iter` 里写死了列表、完全不读 `self.shapes`**（conv padding、pool、nll、scaled_softmax 等族）：按 yaml 的每个 shape，经该类标准的 `input_fn(shape, dtype, device)` 生成输入。没有这种 `input_fn` 的类保持不变。
@@ -208,21 +208,21 @@ A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器�
 - 文件里有以测试名为键的条目，但 benchmark 实际使用的 op_name 没有条目；
 - 算子有条目，但 benchmark 没接受它、换回了自己的默认 shape（FlagGems-vllm 的 `chunk_*` benchmark 在 shape 的长度与它解包的不符时就这样做），或者它构造输入时不读 shape，又没有标准的 `input_fn` 可以改道。
 
-shape 是条目的子集不算问题：有几个 benchmark 会去掉显存放不下的 shape。回退到类名键是上游的设计，不标记，即使 benchmark 写死了 shape、因而也没有读这个键：全量 shape 集里大多数算子本来就没有自己的条目，逐个标记会把上面这些情况淹没。`zl_bench/tools/gen_inventory.py --check-shapes` 不用运行就能查出同样的漂移。
+shape 是条目的子集不算问题：有几个 benchmark 会去掉显存放不下的 shape。回退到类名键是上游的设计，不标记，即使 benchmark 写死了 shape、因而也没有读这个键：全量 shape 集里大多数算子本来就没有自己的条目，逐个标记会把上面这些情况淹没。`python/gen_inventory.py --check-shapes` 不用运行就能查出同样的漂移。
 
 ## 多卡并行 sweep
 
 shape 多时 sweep 占主导：一个包含几十个 shape 的 marlin MoE 条目，record 一次用了 3755 秒，而被测 kernel 的耗时合计只有 49 毫秒，2858 个编译变体中 2645 个是 sweep 落选者；用同样的 config replay 只需 196 秒。
 
-`zl_bench.plugins.parallel_warmup` 在 record/replay 插件配置之前运行。它把 shape 集里每个条目的 shape 轮转分片（shape 列表通常有序，按连续块切会让一个分片拿到所有大 shape），每个分片起一个 pytest 子进程并绑定一张设备，把各分片的记录合并进本次运行的 `autotune_records/<op>.json`，再把本次运行切换为 replay 这些 config。之所以每个条目都分，是因为 benchmark 读的条目以它的 op_name 为键（不一定等于测试名），也可能是类名键；都按同样方式分，无论它读哪个，各分片合起来都能覆盖。shape 数少于分片数的条目会在多出的分片里重复，而不是缺席：缺席时上游会回退到没人指定的 shape。随后的测量走普通的单设备路径。用子进程而不用 pytest-xdist，是因为 import FlagGems 会创建加速器 context，fork 出的 worker 无法沿用。
+`python/parallel_warmup.py` 在 record/replay 插件配置之前运行。它把 shape 集里每个条目的 shape 轮转分片（shape 列表通常有序，按连续块切会让一个分片拿到所有大 shape），每个分片起一个 pytest 子进程并绑定一张设备，把各分片的记录合并进本次运行的 `autotune_records/<op>.json`，再把本次运行切换为 replay 这些 config。之所以每个条目都分，是因为 benchmark 读的条目以它的 op_name 为键（不一定等于测试名），也可能是类名键；都按同样方式分，无论它读哪个，各分片合起来都能覆盖。shape 数少于分片数的条目会在多出的分片里重复，而不是缺席：缺席时上游会回退到没人指定的 shape。随后的测量走普通的单设备路径。用子进程而不用 pytest-xdist，是因为 import FlagGems 会创建加速器 context，fork 出的 worker 无法沿用。
 
 测量本身从不并行：多个进程压满同一台机器的多张设备时，会通过功耗墙和散热互相影响，单设备 latency 取决于邻居。sweep 中同样的影响可能改变哪个 config 胜出。同一个键在不同分片选出不同 winner 即为一次冲突，保留先出现的值，日志报告冲突数。冲突数就是这次加速的可信度：为 0 没问题，多了就要在下结论前去掉该变量重跑。分片绑卡遵守后端继承来的可见性环境变量（NVIDIA 为 `CUDA_VISIBLE_DEVICES`，Ascend 为 `ASCEND_RT_VISIBLE_DEVICES` 等）；如果没有分片返回 config，本次运行回退为串行调优，并保留分片日志。
 
 ## 对上游的依赖
 
 - 上游 benchmark 体系：`benchmark/base.py` 的 `Benchmark` 类（`set_shapes`、`init_user_config`、`get_input_iter`，主仓另有 Case API），conftest 的 `--shape_file`、`--level`、`--mode`、`--dtypes` 选项，`consts.BenchmarkResult`（打印它即输出一张结果表）和 `consts.BenchmarkMetrics`（每个结果行一个）。行追踪既能跟上测量之前创建的行（基类的做法），也能跟上测量之后创建的行；shape 标签依赖输入迭代器遍历 `self.shapes`。两个仓库各带一份，插件使用正在运行的那个 `benchmark` 包。
-- LibTuner 位于 `<包>.utils.libentry`；`zl_bench.plugins.autotune_record` 给实际被 import 的包（`flag_gems` 或 `flaggems_vllm`）打补丁。
+- LibTuner 位于 `<包>.utils.libentry`；`python/autotune_record.py` 给实际被 import 的包（`flag_gems` 或 `flaggems_vllm`）打补丁。
 - Triton 提供 `knobs.compilation.listener`、`kernel_load_end_hook` 和 `launch_enter_hook`（FlagTree 的 Triton 3.6 满足）。编译后的 metadata 带有 `target {backend, arch, warp_size}`，后端的 `add_stages` 定义其流水线；cache group 文件与 `metadata_group` 提供 IR 落盘所记录的 stage 顺序。
-- FlagGems / FlagGems-vllm 的厂商探测与 `torch_device_fn` 是 `zl_bench/backends.py` 的依据；NVIDIA 之外，插件依赖 torch 设备 API 的 graph 类、event 和可见性环境变量。
-- FlagGems-vllm 的根 `conftest.py` 会强制 fd capture 并把 `showcapture` 设为 `no`，这会让结果表进不了 `run.log`；`scripts/run_pytest.sh` 关闭 pytest 的 capture 插件（`-p no:capture`）来替代 `-s`。
+- FlagGems / FlagGems-vllm 的厂商探测与 `torch_device_fn` 是 `python/backends.py` 的依据；NVIDIA 之外，插件依赖 torch 设备 API 的 graph 类、event 和可见性环境变量。
+- FlagGems-vllm 的根 `conftest.py` 会强制 fd capture 并把 `showcapture` 设为 `no`，这会让结果表进不了 `run.log`；`python/run_pytest.py` 关闭 pytest 的 capture 插件（`-p no:capture`）来替代 `-s`。
 - 插件通过 monkeypatch 挂钩上游内部结构。上游大版本更新后行为异常时，先检查各插件启动时是否仍打印注册信息。
