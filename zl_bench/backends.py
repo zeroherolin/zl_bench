@@ -204,7 +204,7 @@ class Backend:
         ROCm launchers read both their own variable and CUDA_VISIBLE_DEVICES,
         and FlagGems keeps them consistent for the same reason.
         """
-        return {key: device for key in self.visible_envs}
+        return dict.fromkeys(self.visible_envs, device)
 
 
 def _normalize(vendor: str) -> str:

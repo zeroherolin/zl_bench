@@ -303,7 +303,8 @@ def test_check_shapes_reads_scoped_keys(tmp_path, capsys):
 def test_scan_repo_resolves_baseline_op_names_and_shape_config_keys(tmp_path):
     bench = tmp_path / "benchmark"
     base = tmp_path / "baseline"
-    bench.mkdir(); base.mkdir()
+    bench.mkdir()
+    base.mkdir()
     (base / "my_op.py").write_text('OP_NAME = "my_op"\n')
     (bench / "test_my_op.py").write_text(textwrap.dedent('''
         from baseline import my_op

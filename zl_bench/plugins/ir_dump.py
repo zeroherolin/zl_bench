@@ -648,7 +648,7 @@ def _variant_layout(variant_dir, kernel, sidecar):
             main_ext = None
     else:
         exts = [e for e in files if e not in _AUX_EXTS]
-        binary_ext = next((e for e in reversed(sorted(exts)) if e in _BINARY_HINTS), None)
+        binary_ext = next((e for e in sorted(exts, reverse=True) if e in _BINARY_HINTS), None)
         readable = [e for e in exts if e not in _BINARY_HINTS]
         main_ext = next((e for e in _IR_PREFERENCE if e in readable),
                         readable[0] if readable else None)

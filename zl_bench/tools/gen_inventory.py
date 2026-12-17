@@ -516,6 +516,14 @@ def hardcoded_shape_users(repos: List[Tuple[str, Path]]) -> Dict[str, Set[str]]:
     return {cls: names for cls, names in users.items() if cls in hardcoded}
 
 
+def scope_known_in(scope, scopes: Set[str]) -> bool:
+    """Whether a shape-set scope is empty (plain key) or only valid repo/vendor tokens."""
+    if scope is None:
+        return True
+    parts = [p for p in str(scope).split("@") if p]
+    return bool(parts) and all(p in scopes for p in parts)
+
+
 def check_shapes(paths: Sequence[Path], valid_op_names: Set[str], repos: List[Tuple[str, Path]],
                  tests: Sequence[Dict[str, str]] = ()) -> int:
     """Report what in these shape sets would not drive the benchmark it is meant for.
@@ -564,13 +572,8 @@ def check_shapes(paths: Sequence[Path], valid_op_names: Set[str], repos: List[Tu
         # A key may be scoped to a repo, a vendor or both (shape_set.py).
         keys = [split_key(k) for k in entries]
         scopes = set(SHAPE_REPOS) | set(VENDORS) | {label for label, _ in repos}
-        def _scope_valid(scope):
-            if scope is None:
-                return True
-            parts = [p for p in str(scope).split("@") if p]
-            return bool(parts) and all(p in scopes for p in parts)
         stale = sorted(str(k) for k, (scope, name) in zip(entries, keys, strict=True)
-                       if name not in known or not _scope_valid(scope))
+                       if name not in known or not scope_known_in(scope, scopes))
         detail = ": " + ", ".join(stale[:10]) + (" ..." if len(stale) > 10 else "") if stale else ""
         print(f"[gen] check-shapes: {path} {len(entries)} keys, {len(stale)} stale{detail}")
         problems += len(stale)
