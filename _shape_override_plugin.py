@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import functools
 import inspect
+import math
 import os
 import re
 import sys
@@ -111,6 +112,14 @@ def _apply_entry(self) -> None:
     self.shapes = _as_upstream(shapes)
     if "shape_desc" in entry:
         self.shape_desc = entry["shape_desc"]
+    if getattr(self, "is_backward", False):
+        cap = getattr(self, "MAX_BACKWARD_ELEMENTS", None)
+        if cap is not None:
+            # Preserve upstream's VRAM guard: set_shapes() dropped backward shapes
+            # over the cap, and putting the yaml shapes back must not undo that.
+            kept = [s for s in self.shapes if math.prod(s) <= cap]
+            if kept:
+                self.shapes = kept
 
 
 def _configured(original, hardcodes: bool = True):
@@ -203,18 +212,9 @@ def _fused_deepseek_builder(self, dtype, shapes, original):
             max_pos=max_pos, eps=eps))
 
 
-def _flash_mla_sparse_builder(self, dtype, shapes, original):
-    TestParam = _upstream(original, "TestParam", "_flash_mla_sparse_builder")
-    for s_q, s_kv, topk, h_q, d_qk in _shape_scope.walk(shapes):
-        yield from type(self).make_input_flashmla(TestParam(
-            s_q=s_q, s_kv=s_kv, topk=topk, h_q=h_q, d_qk=d_qk,
-            have_attn_sink=True))  # every upstream case uses True
-
-
 _BESPOKE_BUILDERS = {
     "UpsampleBicubic2dAaBackwardBenchmark": _upsample_builder,
     "FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark": _fused_deepseek_builder,
-    "FlashmlaSparseBenchmark": _flash_mla_sparse_builder,
 }
 
 

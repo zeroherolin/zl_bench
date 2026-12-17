@@ -5,7 +5,8 @@ import batch_summary
 
 
 def _metrics(latency, **kw):
-    base = {"latency_base": 0.02, "latency": latency, "speedup": 0.02 / latency, "tflops": None, "gbps": None,
+    base = {"latency_base": 0.02, "latency": latency,
+            "speedup": 0.02 / latency if latency else None, "tflops": None, "gbps": None,
                 "gbps_base": None, "error_msg": None, "shape_detail": ["torch.Size([8, 8])"]}
     base.update(kw)
     return SimpleNamespace(**base)
@@ -56,3 +57,22 @@ def test_empty_result_and_skipped_baseline():
     assert "Native baseline: N/A (no vLLM)" in text
     (row,) = batch_summary.parse_run_log(text)
     assert (row["torch_lat"], row["gems_lat"], row["speedup"]) == ("N/A", "0.010000", "N/A")
+
+
+def test_unsupported_row_is_skipped_not_failed():
+    text = _table([_metrics(0.01), _metrics(None, speedup=None, unsupported_reason="baseline out of scope")])
+    assert "SKIPPED" in text
+    rows = batch_summary.parse_run_log(text)
+    assert [r["row_status"] for r in rows] == ["SUCCESS", "SKIPPED"]
+
+
+def test_time_share_column_keeps_size_detail_intact():
+    ts = {"prefill": {"pct": 2.6, "calls": 4696}, "decode": {"pct": 0.8, "calls": 12}}
+    text = _table([_metrics(0.01, time_share=ts)])
+    header = next(line for line in text.splitlines() if line.startswith("Status"))
+    assert "Time Share (prefill/decode)" in header
+    assert "pf 2.60%/4696x | dc 0.80%/12x" in text
+    (row,) = batch_summary.parse_run_log(text)
+    assert (row["torch_lat"], row["gems_lat"], row["speedup"]) == ("0.020000", "0.010000", "2.000")
+    assert row["size_detail"] == "['torch.Size([8, 8])']"
+    assert "pf 2.60%/4696x | dc 0.80%/12x" in row["extra_metrics"]

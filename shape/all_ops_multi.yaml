@@ -5,6 +5,7 @@
 # FlagGems-vllm) and beats the plain key there; see shape_set.py.
 # Keys other than the curated ones come from upstream core_shapes.yaml.
 AttentionBenchmark:
+AttentionBenchmark:
   shapes:
   - [4, 32, 1024, 64]
   - [4, 32, 1024, 128]
@@ -232,6 +233,79 @@ KronBenchmark:
   - [128, 128]
   - [256, 256]
   - [4, 8, 16, 32]
+LayerNormBackwardLargeMBenchmark:
+  shape_desc: input_shape, normalized_shape
+  shapes:
+  - - [64, 16, 64, 16]
+    - [16]
+  - - [128, 16, 16, 32]
+    - [32]
+  - - [32768, 128]
+    - [128]
+  - - [32768, 256]
+    - [256]
+  - - [32768, 257]
+    - [257]
+LayernormBenchmark:
+  shape_desc: input_shape, normalized_shape, eps
+  shapes:
+  - - [200, 36]
+    - [36]
+    - 1e-05
+  - - [4096, 100]
+    - [100]
+    - 1e-05
+  - - [1, 40999]
+    - [40999]
+    - 1e-05
+  - - [100, 40499]
+    - [40499]
+    - 1e-05
+  - - [4096, 256]
+    - [256]
+    - 1e-05
+  - - [256, 512]
+    - [512]
+    - 1e-05
+  - - [4096, 512]
+    - [512]
+    - 1e-05
+  - - [2048, 1024]
+    - [1024]
+    - 1e-05
+  - - [1024, 2048]
+    - [2048]
+    - 1e-05
+  - - [4, 64]
+    - [64]
+    - 1e-05
+  - - [4, 8, 8]
+    - [8, 8]
+    - 1e-05
+  - - [4, 4, 4, 4]
+    - [4, 4, 4]
+    - 1e-05
+  - - [16, 16, 64]
+    - [16, 64]
+    - 1e-05
+  - - [16, 16, 1024]
+    - [16, 1024]
+    - 1e-05
+  - - [1, 8, 4, 4]
+    - [8, 4, 4]
+    - 1e-05
+  - - [1, 2]
+    - [2]
+    - 1e-05
+  - - [200, 40999]
+    - [40999]
+    - 1e-05
+  - - [2, 32]
+    - [32]
+    - 1e-05
+  - - [65536, 1, 1152]
+    - [1152]
+    - 1e-06
 MoeAlignBlockSizeBenchmark:
   shapes:
   - [16, 8]
@@ -261,6 +335,18 @@ PerTokenGroupQuantFp8Benchmark:
   - [83, 512, 64]
   - [2048, 4096, 256]
   - [2048, 13824, 512]
+QuantLightningIndexerBenchmark:
+  shape_desc: tokens, heads, dimension, pages, block, columns, topk
+  shapes:
+  - [1, 64, 128, 8, 32, 4, 32]
+  - [4, 64, 128, 40, 32, 32, 512]
+  - [4, 3, 33, 6, 8, 3, 7]
+  - [32, 64, 128, 40, 32, 8, 128]
+QuantLightningIndexerVllmAscendBenchmark:
+  shape_desc: (tokens), heads=64, head_dim=128, TopK=32
+  shapes:
+  - [1]
+  - [16]
 RWKVBenchmark:
   shapes:
   - [64]
@@ -339,6 +425,14 @@ UpsampleBenchmark:
   - [2, 3, 1024, 1024]
   - [16, 16, 512, 512]
   - [16, 16, 1024, 1024]
+W8A8BlockMatmulBenchmark:
+  shape_desc: M, N, K
+  shapes:
+  - [64, 128, 128]
+  - [128, 256, 512]
+  - [1, 4096, 7168]
+  - [16, 4096, 7168]
+  - [64, 4096, 7168]
 _ctc_loss:
   shape_desc: T, N, C, S
   shapes:
@@ -523,6 +617,12 @@ add_rms_norm:
   - [10000, 1]
   - [10000, 256]
   - [10000, 65536]
+addbmm_backward:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 1, 64, 4096]
+  - [4, 32, 256, 2048]
+  - [8, 65, 127, 1025]
 addcdiv:
   shape_desc: M, N
   shapes:
@@ -538,6 +638,12 @@ addcdiv:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+addcdiv_backward:
+  shape_desc: N
+  shapes:
+  - [4096]
+  - [1048576]
+  - [16777216]
 addcdiv_out:
   shape_desc: M, N
   shapes:
@@ -568,6 +674,12 @@ addcmul:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+addcmul_backward:
+  shape_desc: N
+  shapes:
+  - [4096]
+  - [1048576]
+  - [16777216]
 addcmul_out:
   shape_desc: M, N
   shapes:
@@ -1103,6 +1215,13 @@ addmv:
   - [1024, 1024]
   - [4096, 4096]
   - [1024, 65536]
+addmv_backward:
+  shape_desc: M, N
+  shapes:
+  - [64, 64]
+  - [65, 129]
+  - [256, 192]
+  - [1024, 1024]
 addr:
   shape_desc: B, M, N, K
   shapes:
@@ -1111,6 +1230,21 @@ addr:
   - [16, 1024, 1024, 1024]
   - [16, 2048, 2048, 2048]
   - [16, 4096, 4096, 4096]
+addr_backward:
+  shape_desc: M, N
+  shapes:
+  - [64, 64]
+  - [65, 129]
+  - [256, 192]
+  - [1024, 1024]
+alias_backward:
+  shape_desc: N
+  shapes:
+  - [4096]
+  - [1048576]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 alias_copy:
   shape_desc: (B), M, N
   shapes:
@@ -1223,6 +1357,22 @@ amax:
   - [64, 16, 64]
   - [64, 256, 64]
   - [64, 4096, 64]
+amax_backward:
+  shape_desc: M, N
+  shapes:
+  - [64, 64]
+  - [65, 129]
+  - [256, 512]
+  - [1024, 1024]
+  - [64, 512, 64]
+amin_backward:
+  shape_desc: M, N
+  shapes:
+  - [64, 64]
+  - [65, 129]
+  - [256, 512]
+  - [1024, 1024]
+  - [64, 512, 64]
 aminmax:
   shape_desc: M, N
   shapes:
@@ -1243,6 +1393,14 @@ aminmax:
   - [64, 16, 64]
   - [64, 256, 64]
   - [64, 4096, 64]
+aminmax_backward:
+  shape_desc: M, N
+  shapes:
+  - [4096]
+  - [65, 129]
+  - [256, 512]
+  - [1024, 1024]
+  - [64, 512, 64]
 angle:
   shape_desc: (B), M, N
   shapes:
@@ -1260,6 +1418,14 @@ angle:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+angle_backward:
+  shape_desc: M, N
+  shapes:
+  - [1]
+  - [257]
+  - [64, 64]
+  - [256, 512]
+  - [1024, 1024]
 any:
   shape_desc: M, N
   shapes:
@@ -1314,6 +1480,23 @@ any_dims:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+apply_grammar_bitmask:
+  shape_desc: logits, grammar_req_indices, cu_num_logits, grammar_bitmask, mask_stride,
+    logits_indices, bitmask
+  shapes:
+  - [small_json_decode]
+  - [small_spec4_decode]
+  - [small_json_batch8]
+  - [medium_json_32]
+  - [medium_mixed_64]
+  - [medium_spec4_32]
+  - [medium_spec4_trimmed_32]
+  - [medium_json_128]
+  - [large_mixed_512]
+  - [large_json_512_32k]
+  - [large_json_256_dsv3]
+  - [large_spec4_128]
+  - [large_spec8_wide_32]
 apply_repetition_penalties:
   shape_desc: M, N
   shapes:
@@ -1544,6 +1727,22 @@ as_strided_copy_out:
     - [524288]
     - [2]
     - 0
+as_strided_scatter_backward:
+  shape_desc: STORAGE_SIZE, ROWS, COLS, ROW_STRIDE, COL_STRIDE, OFFSET
+  shapes:
+  - [8192, 32, 64, 256, 2, 3]
+  - [32768, 64, 128, 512, 2, 1]
+  - [65536, 128, 128, 384, 2, 5]
+  - [262144, 256, 256, 768, 2, 7]
+  - [1048576, 512, 512, 1536, 2, 11]
+asin_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [65536]
+  - [1048576]
+  - [16777216]
 asinh:
   shape_desc: (B), M, N
   shapes:
@@ -1620,6 +1819,13 @@ atan2:
   - [64, 64, 256]
   - [64, 64, 4096]
   - [64, 64, 65536]
+atan2_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 atan2_out:
   shape_desc: M, N
   shapes:
@@ -1652,6 +1858,13 @@ atan_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+atan_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 atanh:
   shape_desc: (B), M, N
   shapes:
@@ -1669,6 +1882,20 @@ atanh:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+atanh_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
+atanh_backward_:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 avg_pool2d:
   shape_desc: N, C, H, W
   shapes:
@@ -1810,6 +2037,13 @@ baddbmm:
   - [4, 8192, 37888, 3584]
   - [4, 8192, 512, 3584]
   - [4, 8192, 4608, 3584]
+baddbmm_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [2, 16, 32, 24]
+  - [4, 64, 64, 64]
+  - [4, 128, 256, 128]
+  - [8, 256, 256, 256]
 batch_norm:
   shape_desc: N, C, *
   shapes:
@@ -1861,6 +2095,13 @@ bernoulli_:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+binary_cross_entropy_with_logits_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 bincount:
   shape_desc: M, N
   shapes:
@@ -2121,6 +2362,13 @@ bitwise_right_shift:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+block_diag_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1, 1]
+  - [32, 16]
+  - [256, 128]
+  - [1024, 512]
 bmm:
   shape_desc: B, M, N, K
   shapes:
@@ -2245,6 +2493,13 @@ bmm:
   - [4, 8192, 37888, 3584]
   - [4, 8192, 512, 3584]
   - [4, 8192, 4608, 3584]
+bmm_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [2, 16, 32, 24]
+  - [4, 64, 64, 64]
+  - [4, 128, 256, 128]
+  - [8, 256, 256, 256]
 bmm_out:
   shape_desc: B, M, N, K
   shapes:
@@ -2375,6 +2630,50 @@ bmm_w8a8:
   - [1, 1, 1024, 4096]
   - [1, 128, 1024, 4096]
   - [2, 33, 65, 129]
+bmm_w8a8_fp8:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 16, 32, 64]
+  - [4, 64, 64, 128]
+  - [2, 128, 128, 256]
+  - [4, 256, 256, 512]
+  - [8, 512, 512, 1024]
+  - [8, 1024, 1024, 2048]
+  - [8, 2048, 2048, 4096]
+  - [4, 4096, 4096, 16384]
+  - [8, 4096, 4096, 16384]
+build_flashinfer_mixed_sparse_indices:
+  shape_desc: case
+  shapes:
+  - [swa_decode1]
+  - [swa_prefill128]
+  - [c4_decode1]
+  - [c4_decode64]
+  - [c4_prefill1024]
+  - [c4_mixed]
+  - [pro_c4_decode256]
+  - [pro_c4_prefill1024]
+  - [c128_decode1]
+  - [c128_prefill1024]
+  - [c128_1m_decode64]
+  - [c128_1m_prefill128]
+cast_sigmoid:
+  shape_desc: 'small: [1], [1,256]; medium: [128,256], [4096,256]; large: [1048576],
+    [4096,4096]'
+  shapes:
+  - [1]
+  - [1, 256]
+  - [128, 256]
+  - [4096, 256]
+  - [1048576]
+  - [4096, 4096]
+cat_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1, 64]
+  - [64, 64]
+  - [1024, 64]
+  - [8192, 64]
 cat_out:
   shape_desc: M, N
   shapes:
@@ -2456,6 +2755,13 @@ ceil_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+ceil_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 ceil_out:
   shape_desc: (B), M, N
   shapes:
@@ -2507,6 +2813,27 @@ celu_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+celu_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
+celu_backward_:
+  shape_desc: backward input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
+channel_shuffle_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [2, 6, 8, 8]
+  - [8, 32, 32, 32]
+  - [16, 64, 64, 64]
+  - [4, 96, 128, 128]
 chunk_gated_delta_rule_fwd:
   shape_desc: B, T, H, K, V
   shapes:
@@ -2527,6 +2854,31 @@ chunk_gdn2:
   - [4, 4096, 64, 128, 128]
   - [8, 1024, 8, 64, 64]
   - [8, 2048, 32, 256, 256]
+chunk_kda:
+  shape_desc: B, T, H, K, V
+  shapes:
+  - [1, 8192, 8, 64, 64]
+  - [1, 8192, 8, 128, 128]
+  - [1, 4096, 8, 64, 64]
+  - [1, 2048, 8, 64, 64]
+  - [1, 8192, 32, 64, 64]
+  - [1, 64, 8, 64, 64]
+  - [1, 512, 8, 128, 128]
+chunk_kda_fwd_intra_token_parallel:
+  shape_desc: B, H, sequence_lengths... (packed when multiple)
+  shapes:
+  - [1, 32, 128]
+  - [1, 32, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
+chunk_kda_scaled_dot_kkt_fwd:
+  shape_desc: B, T, H, K, BT, optional packed sequence lengths
+  shapes:
+  - [1, 65, 4, 128, 64]
+  - [1, 513, 4, 128, 64, 17, 0, 64, 432]
+chunk_kda_with_fused_gate:
+  shape_desc: B, T, H, K, V, optional packed sequence lengths
+  shapes:
+  - [1, 64, 8, 64, 64]
+  - [1, 512, 8, 128, 128, 129, 127, 256]
 clamp:
   shape_desc: M, N
   shapes:
@@ -2987,6 +3339,30 @@ conv_transpose2d:
   - [16, 32, 32, 32, 64, 3, 3, 2, 1, 1]
   - [32, 64, 32, 32, 32, 3, 3, 1, 0, 1]
   - [32, 64, 16, 16, 32, 3, 3, 2, 1, 1]
+cooperative_topk:
+  shape_desc: rows, width, k
+  shapes:
+  - [1, 127, 512]
+  - [4, 4097, 512]
+  - [16, 16383, 1024]
+  - [16, 16384, 1024]
+  - [16, 16385, 1024]
+  - [4, 65539, 2048]
+  - [1, 262144, 512]
+  - [64, 262144, 2048]
+  - [1, 1048576, 1024]
+cooperative_topk_vllm:
+  shape_desc: rows, width, k
+  shapes:
+  - [1, 127, 512]
+  - [4, 4097, 512]
+  - [16, 16383, 1024]
+  - [16, 16384, 1024]
+  - [16, 16385, 1024]
+  - [4, 65539, 2048]
+  - [1, 262144, 512]
+  - [64, 262144, 2048]
+  - [1, 1048576, 1024]
 copy:
   shape_desc: M, N
   shapes:
@@ -3328,6 +3704,17 @@ cutlass_scaled_mm:
   - [512, 8192, 4096]
   - [512, 16384, 128]
   - [512, 24576, 128]
+deep_gemm_fp8_o_proj:
+  shape_desc: tokens, n_groups, group_dim, o_lora_rank
+  shapes:
+  - [1, 8, 4096, 1024]
+  - [16, 8, 4096, 1024]
+  - [128, 8, 4096, 1024]
+  - [4096, 8, 4096, 1024]
+  - [1, 16, 4096, 1024]
+  - [16, 16, 4096, 1024]
+  - [128, 16, 4096, 1024]
+  - [4096, 16, 4096, 1024]
 dequantize_and_gather_k_cache:
   shape_desc: M, N
   shapes:
@@ -3496,6 +3883,24 @@ dropout:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+dsv41_o_proj:
+  shape_desc: num_tokens, n_groups, heads_per_group, o_lora_rank
+  shapes:
+  - [1, 8, 8, 1024]
+  - [32, 8, 8, 1024]
+  - [64, 8, 8, 1024]
+  - [128, 8, 8, 1024]
+  - [257, 8, 8, 1024]
+  - [512, 8, 8, 1024]
+  - [4096, 8, 8, 1024]
+  - [1, 16, 8, 1024]
+  - [32, 16, 8, 1024]
+  - [128, 16, 8, 1024]
+  - [4096, 16, 8, 1024]
+  - [1, 1, 8, 1024]
+  - [32, 1, 8, 1024]
+  - [128, 1, 8, 1024]
+  - [1024, 1, 8, 1024]
 dswiglu:
   shape_desc: M, N
   shapes:
@@ -3637,6 +4042,32 @@ embedding_spmdm:
   - [32768, 256, 256, 64]
   - [65536, 128, 1024, 32]
   - [131072, 64, 2048, 16]
+embedding_spmdm_grad:
+  shape_desc: V, D, B, S
+  shapes:
+  - [1024, 32, 64, 8]
+  - [1024, 64, 64, 16]
+  - [4096, 64, 128, 32]
+  - [4096, 128, 128, 32]
+  - [8192, 128, 256, 16]
+  - [8192, 256, 256, 32]
+  - [16384, 128, 512, 64]
+  - [32768, 256, 256, 64]
+  - [65536, 128, 1024, 32]
+  - [131072, 64, 2048, 16]
+embedding_spmdm_grad_weighted:
+  shape_desc: V, D, B, S
+  shapes:
+  - [1024, 32, 64, 8]
+  - [1024, 64, 64, 16]
+  - [4096, 64, 128, 32]
+  - [4096, 128, 128, 32]
+  - [8192, 128, 256, 16]
+  - [8192, 256, 256, 32]
+  - [16384, 128, 512, 64]
+  - [32768, 256, 256, 64]
+  - [65536, 128, 1024, 32]
+  - [131072, 64, 2048, 16]
 embedding_spmdm_weighted:
   shape_desc: V, D, B, S
   shapes:
@@ -3717,6 +4148,13 @@ erf_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+erfinv_backward:
+  shapes:
+  - [1048576]
+  - [64, 64]
+  - [4096, 4096]
+  - [64, 512, 512]
+  - [256, 1024, 1024]
 exp:
   shape_desc: (B), M, N
   shapes:
@@ -4059,6 +4497,85 @@ fill_tensor_out:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+flash_attn_varlen_func_w8a8:
+  shape_desc: Q heads, KV heads, head size, groups of [request count, Q length, KV
+    length]
+  shapes:
+  - - 16
+    - 2
+    - 256
+    - - [1, 1, 1]
+  - - 16
+    - 2
+    - 256
+    - - [512, 1, 1]
+  - - 16
+    - 2
+    - 256
+    - - [512, 1, 32]
+  - - 8
+    - 1
+    - 256
+    - - [64, 1, 256]
+  - - 4
+    - 1
+    - 256
+    - - [176, 1, 1]
+  - - 4
+    - 1
+    - 256
+    - - [512, 1, 1]
+  - - 4
+    - 1
+    - 256
+    - - [1, 1, 32781]
+      - [1, 16383, 16383]
+  - - 16
+    - 2
+    - 256
+    - - [1, 1, 65549]
+      - [1, 16383, 32755]
+  - - 4
+    - 1
+    - 256
+    - - [1, 1, 65560]
+      - [1, 1, 65554]
+      - [1, 1, 65550]
+      - [1, 64, 65547]
+  - - 16
+    - 2
+    - 256
+    - - [176, 1, 1]
+  - - 8
+    - 1
+    - 256
+    - - [32, 1, 1]
+  - - 4
+    - 1
+    - 256
+    - - [1, 1, 1]
+  - - 4
+    - 1
+    - 256
+    - - [1, 1, 4110]
+      - [1, 4107, 4107]
+      - [2, 4106, 4106]
+      - [1, 4064, 4064]
+  - - 16
+    - 2
+    - 256
+    - - [1, 1, 32794]
+      - [1, 1, 32791]
+      - [1, 1, 32788]
+      - [1, 1, 32786]
+      - [1, 1, 32784]
+      - [1, 1, 32782]
+      - [1, 1, 32780]
+      - [1, 132, 32778]
+  - - 4
+    - 1
+    - 256
+    - - [1, 16384, 32768]
 flash_mla:
   shape_desc: M, N
   shapes:
@@ -4068,21 +4585,44 @@ flash_mla:
   - [8192]
   - [16384]
 flash_mla_sparse_fwd:
-  shape_desc: s_q, s_kv, topk, h_q, d_qk
+  shape_desc: SQ, HQ, DQK, SKV, HKV, TOPK, DV
   shapes:
-  - [4096, 8192, 2048, 128, 576]
-  - [4096, 32768, 2048, 128, 576]
-  - [4096, 65536, 2048, 128, 576]
-  - [4096, 98304, 2048, 128, 576]
-  - [4096, 131072, 2048, 128, 576]
-  - [4096, 8192, 512, 64, 512]
-  - [4096, 32768, 512, 64, 512]
-  - [4096, 49152, 512, 64, 512]
-  - [4096, 65536, 512, 64, 512]
-  - [4096, 8192, 1024, 128, 512]
-  - [4096, 32768, 1024, 128, 512]
-  - [4096, 49152, 1024, 128, 512]
-  - [4096, 65536, 1024, 128, 512]
+  - [4096, 128, 576, 8192, 1, 2048, 512]
+  - [4096, 128, 576, 32768, 1, 2048, 512]
+  - [4096, 128, 576, 65536, 1, 2048, 512]
+  - [4096, 128, 576, 98304, 1, 2048, 512]
+  - [4096, 128, 576, 131072, 1, 2048, 512]
+  - [4096, 64, 512, 8192, 1, 512, 512]
+  - [4096, 64, 512, 32768, 1, 512, 512]
+  - [4096, 64, 512, 49152, 1, 512, 512]
+  - [4096, 64, 512, 65536, 1, 512, 512]
+  - [4096, 128, 512, 8192, 1, 1024, 512]
+  - [4096, 128, 512, 32768, 1, 1024, 512]
+  - [4096, 128, 512, 49152, 1, 1024, 512]
+  - [4096, 128, 512, 65536, 1, 1024, 512]
+flash_mla_sparse_fwd_w8a8:
+  shape_desc: SQ, HQ, DQK, SKV, HKV, TOPK, DV, sink, topk_length, seed
+  shapes:
+  - [16, 64, 512, 1114624, 1, 640, 512, false, false, 0]
+  - [16, 64, 512, 98816, 1, 8320, 512, false, false, 1]
+  - [4112, 64, 512, 1114624, 1, 640, 512, false, false, 2]
+  - [4112, 64, 512, 98816, 1, 8320, 512, false, false, 3]
+  - [4, 64, 512, 1114624, 1, 640, 512, false, false, 4]
+  - [4, 64, 512, 98816, 1, 8320, 512, false, false, 5]
+  - [16, 64, 512, 66048, 1, 128, 512, false, false, 6]
+  - [16384, 64, 512, 1114624, 1, 640, 512, false, false, 7]
+  - [4100, 64, 512, 1114624, 1, 640, 512, false, false, 8]
+  - [16384, 64, 512, 98816, 1, 8320, 512, false, false, 9]
+  - [4100, 64, 512, 98816, 1, 8320, 512, false, false, 10]
+  - [1028, 64, 512, 1114624, 1, 640, 512, false, false, 11]
+  - [1028, 64, 512, 98816, 1, 8320, 512, false, false, 12]
+  - [4047, 64, 512, 1114624, 1, 640, 512, false, false, 13]
+  - [16383, 64, 512, 1114624, 1, 640, 512, false, false, 14]
+  - [4047, 64, 512, 98816, 1, 8320, 512, false, false, 15]
+  - [16383, 64, 512, 98816, 1, 8320, 512, false, false, 16]
+  - [12, 64, 512, 1114624, 1, 640, 512, false, false, 17]
+  - [12, 64, 512, 98816, 1, 8320, 512, false, false, 18]
+  - [4112, 64, 512, 66048, 1, 128, 512, false, false, 19]
 flash_mla_with_kvcache_w8a8:
   shape_desc: batch, queries, length, heads, varlen
   shapes:
@@ -4349,14 +4889,6 @@ fp8_einsum:
   - [8192, 16, 7168, 1024]
   - [16384, 16, 7168, 1024]
   - [32768, 16, 7168, 1024]
-fp8_paged_mqa_logits_gems_vs_deepgemm:
-  shape_desc: batch_size, next_n, heads, head_dim, avg_kv
-  shapes:
-  - [1, 1, 16, 64, 1024]
-  - [2, 1, 32, 128, 2048]
-  - [4, 1, 32, 128, 2048]
-  - [2, 2, 32, 128, 2048]
-  - [8, 1, 32, 128, 3072]
 frobenius_norm:
   shape_desc: M, N
   shapes:
@@ -4432,6 +4964,19 @@ fused_allreduce_rms_norm:
   shapes:
   - [6, 6144]
   - [138, 6144]
+fused_deepseek_v4_kv_rope_insert:
+  shape_desc: num_tokens, num_tokens_insert, cache_block_size
+  shapes:
+  - [1, 1, 32]
+  - [2, 2, 32]
+  - [4, 4, 32]
+  - [8, 8, 32]
+  - [64, 64, 32]
+  - [100, 100, 32]
+  - [1027, 1024, 32]
+  - [2048, 2048, 32]
+  - [8192, 8192, 32]
+  - [16384, 16384, 32]
 fused_deepseek_v4_qnorm_rope_kv_rope_quant_insert:
   shape_desc: num_tokens, num_heads, num_tokens_insert, block_size, max_pos, eps
   shapes:
@@ -4479,6 +5024,21 @@ fused_experts_impl:
   - [64, 512, 4096, 1024, 10]
   - [128, 512, 4096, 1024, 10]
   - [256, 512, 4096, 1024, 10]
+fused_indexer_k_norm:
+  shape_desc: M, D, row_gap
+  shapes:
+  - [1, 128, 0]
+  - [8, 128, 0]
+  - [128, 128, 0]
+  - [1024, 128, 0]
+  - [4096, 128, 0]
+  - [1, 128, 16]
+  - [8, 128, 16]
+  - [128, 128, 16]
+  - [1024, 128, 16]
+  - [4096, 128, 16]
+  - [128, 127, 0]
+  - [128, 129, 16]
 fused_indexer_weight_scale:
   shape_desc: tokens, heads
   shapes:
@@ -4501,76 +5061,6 @@ fused_inv_rope_fp8_quant:
   - [2048, 128, 8, true]
   - [4096, 128, 8, true]
 fused_marlin_moe_w4a16:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
-  shapes:
-  - [1, 8, 4096, 14336, 2]
-  - [4, 8, 4096, 14336, 2]
-  - [8, 8, 4096, 14336, 2]
-  - [16, 8, 4096, 14336, 2]
-  - [32, 8, 4096, 14336, 2]
-  - [64, 8, 4096, 14336, 2]
-  - [128, 8, 4096, 14336, 2]
-  - [256, 8, 4096, 14336, 2]
-  - [1, 256, 7168, 2048, 8]
-  - [4, 256, 7168, 2048, 8]
-  - [8, 256, 7168, 2048, 8]
-  - [16, 256, 7168, 2048, 8]
-  - [32, 256, 7168, 2048, 8]
-  - [64, 256, 7168, 2048, 8]
-  - [128, 256, 7168, 2048, 8]
-  - [256, 256, 7168, 2048, 8]
-  - [1, 512, 4096, 1024, 10]
-  - [4, 512, 4096, 1024, 10]
-  - [8, 512, 4096, 1024, 10]
-  - [16, 512, 4096, 1024, 10]
-  - [32, 512, 4096, 1024, 10]
-  - [64, 512, 4096, 1024, 10]
-  - [128, 512, 4096, 1024, 10]
-  - [256, 512, 4096, 1024, 10]
-  - [1, 256, 4096, 2048, 6]
-  - [4, 256, 4096, 2048, 6]
-  - [8, 256, 4096, 2048, 6]
-  - [16, 256, 4096, 2048, 6]
-  - [32, 256, 4096, 2048, 6]
-  - [64, 256, 4096, 2048, 6]
-  - [128, 256, 4096, 2048, 6]
-  - [256, 256, 4096, 2048, 6]
-fused_marlin_moe_w4a16_int4:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
-  shapes:
-  - [1, 8, 4096, 14336, 2]
-  - [4, 8, 4096, 14336, 2]
-  - [8, 8, 4096, 14336, 2]
-  - [16, 8, 4096, 14336, 2]
-  - [32, 8, 4096, 14336, 2]
-  - [64, 8, 4096, 14336, 2]
-  - [128, 8, 4096, 14336, 2]
-  - [256, 8, 4096, 14336, 2]
-  - [1, 256, 7168, 2048, 8]
-  - [4, 256, 7168, 2048, 8]
-  - [8, 256, 7168, 2048, 8]
-  - [16, 256, 7168, 2048, 8]
-  - [32, 256, 7168, 2048, 8]
-  - [64, 256, 7168, 2048, 8]
-  - [128, 256, 7168, 2048, 8]
-  - [256, 256, 7168, 2048, 8]
-  - [1, 512, 4096, 1024, 10]
-  - [4, 512, 4096, 1024, 10]
-  - [8, 512, 4096, 1024, 10]
-  - [16, 512, 4096, 1024, 10]
-  - [32, 512, 4096, 1024, 10]
-  - [64, 512, 4096, 1024, 10]
-  - [128, 512, 4096, 1024, 10]
-  - [256, 512, 4096, 1024, 10]
-  - [1, 256, 4096, 2048, 6]
-  - [4, 256, 4096, 2048, 6]
-  - [8, 256, 4096, 2048, 6]
-  - [16, 256, 4096, 2048, 6]
-  - [32, 256, 4096, 2048, 6]
-  - [64, 256, 4096, 2048, 6]
-  - [128, 256, 4096, 2048, 6]
-  - [256, 256, 4096, 2048, 6]
-fused_marlin_moe_w4a16_mxfp4:
   shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
@@ -4640,15 +5130,18 @@ fused_marlin_moe_w8a16:
   - [64, 256, 4096, 2048, 6]
   - [128, 256, 4096, 2048, 6]
   - [256, 256, 4096, 2048, 6]
-fused_marlin_moe_w8a16_int8:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
+fused_mla_kv_concat:
+  shape_desc: tokens, num_q_heads, num_blocks, is_neox, kv_cache_is_fp8
   shapes:
-  - [1, 8, 4096, 14336, 2]
-  - [16, 8, 4096, 14336, 2]
-  - [64, 8, 4096, 14336, 2]
-  - [1, 256, 7168, 2048, 8]
-  - [16, 256, 7168, 2048, 8]
-  - [64, 256, 7168, 2048, 8]
+  - [11, 128, 64, 1, 0]
+  - [42, 128, 64, 1, 0]
+  - [11, 128, 64, 1, 0]
+  - [42, 128, 64, 1, 0]
+  - [42, 128, 64, 1, 0]
+  - [42, 128, 64, 1, 0]
+  - [42, 128, 64, 1, 1]
+  - [42, 128, 64, 0, 0]
+  - [42, 128, 64, 1, 0]
 fused_moe:
   shape_desc: M, N
   shapes:
@@ -4687,6 +5180,55 @@ fused_moe_int8_w8a16_gems_vs_bf16_deq:
   - [64, 256, 7168, 2048, 8]
   - [128, 256, 7168, 2048, 8]
   - [256, 256, 7168, 2048, 8]
+fused_norm_rope:
+  shape_desc: num_tokens, q_lora, kv_lora, rope_dim, index_head_dim
+  shapes:
+  - [1, 1536, 512, 64, 128]
+  - [4, 1536, 512, 64, 128]
+  - [17, 1536, 512, 64, 128]
+  - [512, 1536, 512, 64, 128]
+  - [4096, 1536, 512, 64, 128]
+  - [1, 2048, 512, 64, 128]
+  - [4, 2048, 512, 64, 128]
+  - [17, 2048, 512, 64, 128]
+  - [512, 2048, 512, 64, 128]
+  - [4096, 2048, 512, 64, 128]
+fused_q:
+  shape_desc: N, H, NoPE, RoPE, index_heads, index_head_dim
+  shapes:
+  - [1, 16, 512, 64, 32, 128]
+  - [6, 16, 512, 64, 32, 128]
+  - [24, 16, 512, 64, 32, 128]
+  - [96, 16, 512, 64, 32, 128]
+  - [384, 16, 512, 64, 32, 128]
+  - [1536, 16, 512, 64, 32, 128]
+  - [4096, 16, 512, 64, 32, 128]
+  - [1, 32, 512, 64, 32, 128]
+  - [6, 32, 512, 64, 32, 128]
+  - [24, 32, 512, 64, 32, 128]
+  - [96, 32, 512, 64, 32, 128]
+  - [384, 32, 512, 64, 32, 128]
+  - [1536, 32, 512, 64, 32, 128]
+  - [4096, 32, 512, 64, 32, 128]
+  - [1, 64, 512, 64, 32, 128]
+  - [6, 64, 512, 64, 32, 128]
+  - [24, 64, 512, 64, 32, 128]
+  - [96, 64, 512, 64, 32, 128]
+  - [384, 64, 512, 64, 32, 128]
+  - [1536, 64, 512, 64, 32, 128]
+  - [4096, 64, 512, 64, 32, 128]
+fused_q_cutedsl:
+  shape_desc: tokens, num_q_heads, num_idx_heads, idx_rope_dim, has_indexer, quantize_mqa,
+    index_rope_interleave
+  shapes:
+  - [1, 16, 16, 128, 1, 1, 1]
+  - [64, 16, 16, 128, 1, 1, 1]
+  - [512, 16, 16, 128, 1, 1, 1]
+  - [1024, 16, 16, 128, 1, 1, 1]
+  - [512, 32, 32, 128, 1, 1, 0]
+  - [512, 16, 16, 64, 1, 1, 1]
+  - [512, 16, 0, 128, 0, 1, 1]
+  - [512, 16, 16, 128, 1, 0, 1]
 fused_q_kv_rmsnorm:
   shape_desc: M, N
   shapes:
@@ -4697,6 +5239,32 @@ fused_q_kv_rmsnorm:
   - [2048, 1536, 512]
   - [32, 36864, 576]
   - [128, 36864, 576]
+fused_qk_norm_rope:
+  shape_desc: tokens, packed_qkv_width = (num_heads_q + 2*num_heads_k) * head_dim
+  shapes:
+  - [4, 3072]
+  - [4, 3072]
+  - [4, 3072]
+fused_qk_rmsnorm_rope_gate:
+  shape_desc: tokens, num_q_heads, num_kv_heads, head_dim, rotary_dim
+  shapes:
+  - [1, 24, 4, 256, 64]
+  - [4, 24, 4, 256, 64]
+  - [37, 24, 4, 256, 64]
+  - [1, 16, 2, 256, 64]
+  - [4, 16, 2, 256, 64]
+  - [37, 16, 2, 256, 64]
+fused_recurrent_gated_delta_rule:
+  shape_desc: case (baseline.PERF_CASES)
+  shapes:
+  - [decode1]
+  - [decode16]
+  - [decode64]
+  - [decode256]
+  - [strided]
+  - [mtp]
+  - [ragged]
+  - [tail]
 fused_recurrent_gated_delta_rule_packed_decode:
   shape_desc: B, H, HV, K, V
   shapes:
@@ -4708,6 +5276,73 @@ fused_recurrent_gated_delta_rule_packed_decode:
   - [9, 4, 12, 64, 32]
   - [3, 2, 4, 17, 23]
   - [1, 16, 64, 128, 128]
+fused_recurrent_kda_fwd:
+  shape_desc: case
+  shapes:
+  - [kimik3_tp8_mtp1_bs1_fp32state]
+  - [kimik3_tp8_mtp1_bs8_fp32state]
+  - [kimik3_tp8_mtp3_bs16_fp32state]
+  - [kimik3_tp4_mtp1_bs1_fp32state]
+  - [kimik3_tp4_mtp2_bs16_fp32state]
+  - [kimik3_tp4_mtp1_bs32_fp32state]
+  - [kimik3_tp2_mtp1_bs16_fp32state]
+  - [kimik3_tp1_mtp3_bs8_fp32state]
+  - [kimilinear_48b_tp1_mtp2_bs16_fp32state]
+  - [kimik3_tp4_preact_decode32_fp32state]
+  - [kimik3_tp8_preact_mtp3_bs16_fp32state]
+  - [kimik3_tp4_mtp2_bs16_actstate]
+fused_recurrent_kda_packed_decode:
+  shape_desc: case
+  shapes:
+  - [kimik3_tp8_decode1_fp32state]
+  - [kimik3_tp8_decode8_fp32state]
+  - [kimik3_tp8_decode32_fp32state]
+  - [kimik3_tp8_decode128_fp32state]
+  - [kimik3_tp4_decode1_fp32state]
+  - [kimik3_tp4_decode16_fp32state]
+  - [kimik3_tp4_decode64_fp32state]
+  - [kimik3_tp2_decode32_fp32state]
+  - [kimik3_tp1_decode16_fp32state]
+  - [kimilinear_48b_tp4_decode32_fp32state]
+  - [kimilinear_48b_tp1_decode32_fp32state]
+  - [kimik3_tp4_postconv_strided_beta_decode32_fp32state]
+  - [kimik3_tp4_decode64_actstate]
+fused_save_compress_norm:
+  shape_desc: num_tokens, num_reqs, block_nums, compress_ratio
+  shapes:
+  - [1, 1, 2, 1]
+  - [1, 1, 2, 2]
+  - [8, 8, 16, 1]
+  - [8, 8, 16, 2]
+  - [512, 128, 256, 1]
+  - [512, 128, 256, 2]
+  - [1024, 64, 128, 1]
+  - [1024, 64, 128, 2]
+  - [2048, 512, 1024, 1]
+  - [2048, 512, 1024, 2]
+  - [4096, 1, 2, 1]
+  - [4096, 1, 2, 2]
+  - [8192, 64, 128, 1]
+  - [8192, 64, 128, 2]
+  - [16384, 256, 512, 1]
+  - [16384, 256, 512, 2]
+  - [32768, 512, 1024, 1]
+  - [32768, 512, 1024, 2]
+fused_sigmoid_gating_delta_rule_update:
+  shape_desc: case
+  shapes:
+  - [qwen35_35b_tp4_mtp2_bs16]
+  - [qwen35_27b_tp4_mtp4_bs16]
+  - [qwen35_397b_tp8_mtp2_bs32]
+  - [qwen35_35b_tp4_mixed_spec_decode32]
+  - [qwen35_35b_tp4_decode1]
+  - [qwen35_35b_tp4_decode16]
+  - [qwen35_35b_tp4_decode64]
+  - [qwen35_35b_tp4_decode256]
+  - [qwen35_9b_tp1_decode8]
+  - [qwen35_9b_tp1_decode64]
+  - [qwen35_27b_tp1_decode32]
+  - [qwen35_122b_tp4_decode32]
 gate_sigmoid_mul:
   shape_desc: tokens, width, gate_layout
   shapes:
@@ -5004,12 +5639,31 @@ group_norm:
   - [16, 16, 4098]
   - [1, 8, 4, 4]
   - [16, 8, 128, 128]
+grouped_gemm_w8a8:
+  shape_desc: M,N,K,E
+  shapes:
+  - [512, 256, 6144, 256]
+  - [512, 6144, 128, 256]
+  - [8, 256, 6144, 256]
+  - [8, 6144, 128, 256]
+  - [16, 256, 6144, 256]
+  - [16, 6144, 128, 256]
+  - [32, 256, 6144, 256]
+  - [32, 6144, 128, 256]
+  - [64, 256, 6144, 256]
+  - [64, 6144, 128, 256]
 grouped_gemma_rmsnorm:
   shape_desc: N, DIM, num_groups
   shapes:
   - [1, 8192, 1]
   - [128, 10240, 4]
 grouped_mm:
+  shape_desc: Groups, N, K
+  shapes:
+  - [16, 512, 2048]
+  - [16, 2560, 2048]
+  - [64, 2048, 128]
+grouped_mm_backward:
   shape_desc: Groups, N, K
   shapes:
   - [16, 512, 2048]
@@ -5147,6 +5801,42 @@ hc_combine:
   - [1024, 4, 4096, packed, fp32]
   - [4096, 4, 1024, dense, none]
   - [4096, 4, 1024, packed, fp32]
+hc_combine_norm:
+  shape_desc: N, HC, H, has_logits; vLLM 0.32 upstream + synthetic coverage (BF16)
+  shapes:
+  - [2, 4, 2560, 1]
+  - [1, 4, 2048, 1]
+  - [32, 4, 2048, 1]
+  - [512, 4, 2048, 1]
+  - [1, 4, 2560, 1]
+  - [32, 4, 2560, 1]
+  - [512, 4, 2560, 1]
+  - [1, 4, 2560, 0]
+  - [17, 4, 2560, 0]
+  - [2048, 4, 2560, 0]
+hc_expand:
+  shape_desc: num_tokens, hidden_size, hc_mult
+  shapes:
+  - [8192, 5120, 4]
+  - [1, 5120, 4]
+  - [16, 5120, 4]
+  - [256, 5120, 4]
+  - [1024, 5120, 4]
+  - [4096, 5120, 4]
+  - [16384, 5120, 4]
+  - [32768, 5120, 4]
+  - [1025, 5120, 4]
+  - [8193, 5120, 4]
+hc_gate_mix:
+  shape_desc: N, HC, H; upstream + synthetic decode/prefill (BF16)
+  shapes:
+  - [2, 4, 2560]
+  - [1, 4, 2048]
+  - [32, 4, 2048]
+  - [512, 4, 2048]
+  - [1, 4, 2560]
+  - [32, 4, 2560]
+  - [512, 4, 2560]
 hc_head_fused_kernel:
   shape_desc: N, hidden_size
   shapes:
@@ -5166,6 +5856,19 @@ hc_head_fused_kernel:
   - [2048, 4096, 4]
   - [4096, 4096, 2]
   - [4096, 4096, 4]
+hc_silu:
+  shape_desc: N, HC, DIM; vLLM 0.32 fused-reference + synthetic coverage (BF16)
+  shapes:
+  - [1, 4, 320]
+  - [17, 4, 320]
+  - [32, 4, 320]
+  - [512, 4, 320]
+  - [1, 4, 2048]
+  - [32, 4, 2048]
+  - [512, 4, 2048]
+  - [1, 4, 2560]
+  - [32, 4, 2560]
+  - [512, 4, 2560]
 hc_split_sinkhorn_forward:
   shape_desc: batch, seqlen
   shapes:
@@ -6059,6 +6762,19 @@ linalg_qr_out:
   - [128, 32, 32]
   - [32, 128, 128]
   - [4, 1024, 1024]
+linear:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 384, 384, 384]
+  - [2, 4096, 4096, 4096]
+  - [16, 1024, 1024, 1024]
+  - [16, 2048, 2048, 2048]
+  - [16, 4096, 4096, 4096]
+  - [1, 4096, 4096, 32]
+  - [2, 4096, 4096, 64]
+  - [1, 4096, 8192, 64]
+  - [16, 8192, 4096, 32]
+  - [1, 4096, 14336, 64]
 linspace:
   shape_desc: M, N
   shapes:
@@ -6206,7 +6922,7 @@ log_softmax_backward_data:
   - [10000, 1]
   - [10000, 256]
   - [10000, 65536]
-log_softmax_backward_data_out:
+log_softmax_backward_out:
   shape_desc: M, N
   shapes:
   - [64, 64]
@@ -6434,6 +7150,8 @@ logsumexp:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+lora_expand: {shape_desc: LoRA expand workload key from baseline.lora_expand}
+lora_shrink: {shape_desc: 'tokens, hidden, rank, slices, adapter slots'}
 lt:
   shape_desc: M, N
   shapes:
@@ -6467,6 +7185,34 @@ lt_scalar:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+mamba_mixer2:
+  shape_desc: native vLLM test binding or supplemental large-parameter sweep ID
+  shapes:
+  - [ssu_b3_h32_p64_n16_g1_float32]
+  - [ssu_b3_h64_p64_n64_g4_float32]
+  - [ssu_b3_h32_p64_n16_g1_bfloat16]
+  - [ssu_b3_h64_p64_n64_g4_bfloat16]
+  - [ssd_single_h4_p5_t112_c16_float32]
+  - [ssd_single_h32_p128_t128_c32_float32]
+  - [ssd_single_h4_p5_t112_c16_bfloat16]
+  - [ssd_single_h32_p128_t128_c32_bfloat16]
+  - [ssd_cont_h8_p32_full768_t138x225_c128_init0_float32]
+  - [ssd_cont_h8_p32_full768_t138x225_c128_init1_float32]
+  - [ssd_chunked_h16_p64_t270x88x212x203_c8_float32]
+  - [ssd_chunked_h16_p64_t270x88x212x203_c256_float32]
+  - [spec_b4_h32_p64_n16_k4_float32]
+  - [spec_b4_h64_p64_n64_k4_float32]
+  - [spec_b4_h32_p64_n16_k4_bfloat16]
+  - [spec_b4_h64_p64_n64_k4_bfloat16]
+  - [large_decode_p512_bfloat16]
+  - [large_decode_n512_bfloat16]
+  - [large_decode_p1024_n1024_bfloat16]
+  - [large_spec_n1024_bfloat16]
+  - [large_prefill_p512_bfloat16]
+  - [large_prefill_n512_float32]
+  - [large_prefill_c512_bfloat16]
+  - [large_prefill_c1024_bfloat16]
+  - [large_prefill_n513_c512_float32]
 margin_ranking_loss:
   shape_desc: M, N
   shapes:
@@ -6570,6 +7316,21 @@ masked_select:
   - [1024, 65536]
   - [10000, 256]
   - [10000, 65536]
+matmul_persistent:
+  shape_desc: a.ndim, *a.shape, b.ndim, *b.shape
+  shapes:
+  - [2, 32, 64, 2, 64, 16]
+  - [2, 64, 16, 3, 4, 16, 32]
+  - [3, 4, 32, 64, 2, 64, 16]
+  - [4, 1, 4, 32, 64, 2, 64, 16]
+  - [3, 4, 32, 64, 3, 4, 64, 16]
+  - [3, 2, 32, 64, 4, 1, 2, 64, 16]
+  - [4, 1, 2, 32, 64, 3, 2, 64, 16]
+  - [4, 1, 2, 32, 64, 4, 4, 2, 64, 16]
+  - [2, 32, 64, 4, 1, 2, 64, 16]
+  - [2, 32, 64, 5, 1, 2, 2, 64, 16]
+  - [5, 1, 2, 2, 32, 64, 2, 64, 16]
+  - [5, 1, 2, 4, 32, 64, 5, 1, 2, 4, 64, 16]
 max:
   shape_desc: M, N
   shapes:
@@ -6741,6 +7502,79 @@ median_out:
   - [1024]
   - [4096]
   - [4, 8, 16, 8]
+mega_gate:
+  shape_desc: profile, tokens, hidden, experts, topk, scoring, groups, top_groups,
+    scale
+  shapes:
+  - [v4-flash, 1, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 2, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 4, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 5, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 64, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 100, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 512, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 1028, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 13021, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v4-flash, 16384, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+  - [v32, 1, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 2, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 4, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 8, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 480, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 496, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 512, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 1028, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 14305, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [v32, 16384, 7168, 256, 8, sigmoid, 8, 4, 2.5]
+  - [qwen-35b, 1, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 2, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 4, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 8, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 480, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 496, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 512, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 1034, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 13422, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-35b, 16384, 2048, 256, 8, softmax, 1, 1, 1.0]
+  - [qwen-397b, 1, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 4, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 144, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 168, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 384, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 416, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 512, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 1035, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 13422, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [qwen-397b, 16384, 4096, 512, 10, softmax, 1, 1, 1.0]
+  - [kimi-k25, 24, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 32, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 96, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 224, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 288, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 304, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 512, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 1032, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 14429, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+  - [kimi-k25, 16384, 7168, 384, 8, sigmoid, 1, 1, 2.827]
+megapreattention:
+  shape_desc: global tokens, TP, hidden, Q heads, KV heads, head_dim, rotary_dim
+  shapes:
+  - [4096, 2, 2048, 16, 2, 256, 64]
+  - [8192, 2, 2048, 16, 2, 256, 64]
+  - [16384, 2, 2048, 16, 2, 256, 64]
+  - [32768, 2, 2048, 16, 2, 256, 64]
+  - [4096, 4, 2048, 16, 2, 256, 64]
+  - [8192, 4, 2048, 16, 2, 256, 64]
+  - [16384, 4, 2048, 16, 2, 256, 64]
+  - [32768, 4, 2048, 16, 2, 256, 64]
+  - [4096, 2, 5120, 24, 4, 256, 64]
+  - [8192, 2, 5120, 24, 4, 256, 64]
+  - [16384, 2, 5120, 24, 4, 256, 64]
+  - [32768, 2, 5120, 24, 4, 256, 64]
+  - [4096, 4, 5120, 24, 4, 256, 64]
+  - [8192, 4, 5120, 24, 4, 256, 64]
+  - [16384, 4, 5120, 24, 4, 256, 64]
+  - [32768, 4, 5120, 24, 4, 256, 64]
 mhc_bwd:
   shape_desc: seqlen, n_stream
   shapes:
@@ -6771,6 +7605,16 @@ mhc_pre:
   - [8192, 1280]
   - [8192, 2560]
   - [8192, 4096]
+mhc_shifted_post_pre:
+  shape_desc: N, H
+  shapes:
+  - [1, 1280]
+  - [16, 1280]
+  - [512, 1280]
+  - [512, 7168]
+  - [4096, 7168]
+  - [128, 5120]
+  - [2048, 5120]
 min:
   shape_desc: M, N
   shapes:
@@ -7121,6 +7965,13 @@ moe_load_balance_loss_mask:
   - [4096, 64, 4]
   - [16384, 64, 4]
   - [32768, 128, 8]
+moe_permute:
+  shapes:
+  - [decode1]
+  - [decode33]
+  - [decode128_ep]
+  - [prefill1024]
+  - [prefill1024_ep]
 moe_sum:
   shape_desc: M, N
   shapes:
@@ -7135,6 +7986,12 @@ moe_sum:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+moe_unpermute:
+  shape_desc: tokens, hidden, topk, EP size
+  shapes:
+  - [33, 7168, 8, 1]
+  - [5000, 7168, 8, 1]
+  - [1024, 4096, 1, 1]
 mse_loss:
   shape_desc: M, N
   shapes:
@@ -7182,7 +8039,33 @@ mul_:
   - [64, 64, 256]
   - [64, 64, 4096]
   - [64, 64, 65536]
+mul_backward:
+  shape_desc: M
+  shapes:
+  - [64]
+  - [1024]
+  - [2048]
+  - [4096]
+  - [65536]
+multilabel_margin_loss_backward:
+  shape_desc: N, C
+  shapes:
+  - [8, 128]
+  - [32, 256]
+  - [16, 512]
+  - [8, 1024]
+  - [2, 2048]
+  - [1, 4096]
 multilabel_margin_loss_forward:
+  shape_desc: N, C
+  shapes:
+  - [8, 128]
+  - [32, 256]
+  - [16, 512]
+  - [8, 1024]
+  - [2, 2048]
+  - [1, 4096]
+multilabel_margin_loss_forward_backward:
   shape_desc: N, C
   shapes:
   - [8, 128]
@@ -7209,6 +8092,13 @@ mv:
   - [1024, 1024]
   - [4096, 4096]
   - [1024, 65536]
+mv_backward:
+  shape_desc: N, K
+  shapes:
+  - [1, 2048]
+  - [16, 2048]
+  - [64, 2048]
+  - [127, 2047]
 nan_to_num:
   shape_desc: M, N
   shapes:
@@ -7232,6 +8122,13 @@ nanmedian:
   - [1024, 1024]
   - [256, 4096]
   - [16, 131072]
+nanmedian_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [257]
+  - [32, 128]
+  - [256, 1024]
+  - [1024, 4096]
 nanmedian_dim:
   shape_desc: M, N
   shapes:
@@ -7254,6 +8151,27 @@ nanmedian_out:
   - [1024, 1024]
   - [256, 4096]
   - [16, 131072]
+nansum_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [257]
+  - [32, 128]
+  - [256, 1024]
+  - [1024, 4096]
+narrow_copy_backward:
+  shape_desc: Frozen backward30 narrow input shape
+  shapes:
+  - [5, 7]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
+native_batch_norm_backward:
+  shape_desc: Frozen backward30 native_norm input shape
+  shapes:
+  - [2, 8, 4, 4]
+  - [8, 32, 16, 16]
+  - [16, 64, 32, 32]
+  - [32, 128, 32, 32]
 native_dropout_backward:
   shape_desc: M, N
   shapes:
@@ -7269,6 +8187,13 @@ native_dropout_backward:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+native_group_norm_backward:
+  shape_desc: Frozen backward30 native_norm input shape
+  shapes:
+  - [2, 8, 4, 4]
+  - [8, 32, 16, 16]
+  - [16, 64, 32, 32]
+  - [32, 128, 32, 32]
 ne:
   shape_desc: M, N
   shapes:
@@ -7336,6 +8261,13 @@ neg_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+neg_backward:
+  shape_desc: Frozen backward30 pointwise input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 new_full:
   shape_desc: M, N
   shapes:
@@ -7389,6 +8321,13 @@ nll_loss_forward:
   - [10000, 1]
   - [10000, 256]
   - [10000, 65536]
+nll_loss_forward_backward:
+  shape_desc: Frozen backward30 nll input shape
+  shapes:
+  - [2, 7]
+  - [64, 128]
+  - [512, 1024]
+  - [2048, 1024]
 nll_loss_nd_backward:
   shape_desc: N, C, d1, d2, ...
   shapes:
@@ -7433,6 +8372,13 @@ nonzero_numpy:
   - [10000, 1]
   - [10000, 256]
   - [10000, 65536]
+norm_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [257]
+  - [32, 128]
+  - [256, 1024]
+  - [1024, 4096]
 normal_float_float_:
   shape_desc: M, N
   shapes:
@@ -7615,6 +8561,18 @@ pixel_unshuffle:
     - 3
   - - [4, 16, 64, 48]
     - 4
+ple_gate:
+  shape_desc: tokens,branches,hidden
+  shapes:
+  - [64, 4, 2560]
+  - [128, 4, 2560]
+  - [512, 4, 2560]
+  - [1000, 4, 2560]
+  - [2048, 4, 2560]
+  - [4096, 4, 2560]
+  - [5000, 4, 2560]
+  - [8191, 4, 2560]
+  - [8192, 4, 2560]
 poisson:
   shape_desc: M, N
   shapes:
@@ -7626,6 +8584,13 @@ poisson:
   - [10000, 1]
   - [10000, 256]
   - [10000, 65536]
+poisson_backward:
+  shape_desc: Frozen backward30 pointwise input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 polar:
   shape_desc: M, N
   shapes:
@@ -7644,6 +8609,13 @@ polar:
   - [64, 64, 256]
   - [64, 64, 4096]
   - [64, 64, 65536]
+polygamma_backward:
+  shape_desc: Frozen backward30 pointwise input shape
+  shapes:
+  - [257]
+  - [64, 64]
+  - [1024, 1024]
+  - [4096, 4096]
 pow_tensor_tensor:
   shape_desc: M, N
   shapes:
@@ -7708,6 +8680,60 @@ prod:
   - [64, 16, 64]
   - [64, 256, 64]
   - [64, 4096, 64]
+prod_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [257]
+  - [32, 128]
+  - [256, 1024]
+  - [1024, 4096]
+qsa_compress_groups_with_ratio:
+  shape_desc: rows, requests
+  shapes:
+  - [16384, 8]
+  - [162, 64]
+  - [16384, 6]
+  - [16384, 7]
+  - [208, 64]
+  - [231, 64]
+  - [16384, 1]
+  - [16384, 2]
+  - [16384, 3]
+  - [16384, 4]
+  - [16384, 62]
+  - [16384, 69]
+  - [16384, 101]
+  - [16384, 131]
+  - [16384, 159]
+  - [16384, 187]
+  - [16384, 216]
+  - [16384, 250]
+  - [3263, 256]
+  - [85, 63]
+qsa_sparse_paged_attention:
+  shape_desc: T, Hq, Hkv, page_size, prefill_config, requests, fp8, pages_per_req,
+    pool_blocks
+  shapes:
+  - [1, 6, 1, 784, false, 1, true, 88, 2712]
+  - [16, 6, 1, 784, false, 16, true, 88, 512]
+  - [32, 6, 1, 784, false, 32, true, 88, 2712]
+  - [40, 6, 1, 784, false, 40, true, 88, 512]
+  - [64, 6, 1, 784, false, 64, true, 88, 512]
+  - [72, 6, 1, 784, false, 72, true, 88, 2712]
+  - [128, 6, 1, 784, false, 128, true, 88, 512]
+  - [136, 6, 1, 784, false, 136, true, 88, 512]
+  - [272, 6, 1, 784, false, 272, true, 88, 512]
+  - [336, 6, 1, 784, false, 336, true, 88, 512]
+  - [512, 6, 1, 784, false, 512, true, 88, 2712]
+  - [902, 6, 1, 784, true, 451, true, 88, 2712]
+  - [2369, 6, 1, 784, true, 54, true, 88, 2712]
+  - [6177, 6, 1, 784, true, 57, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 1, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 16, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 30, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 31, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 57, true, 88, 2712]
+  - [16384, 6, 1, 784, true, 2048, true, 88, 2712]
 quantile:
   shape_desc: M, N
   shapes:
@@ -7729,6 +8755,17 @@ quantile:
   - [64, 64, 64]
   - [64, 64, 512]
   - [64, 64, 4096]
+quantize_and_insert_k_cache:
+  shape_desc: num_tokens, block_size, random_slots; every seventh slot invalid
+  shapes:
+  - [1, 64, false]
+  - [1, 64, true]
+  - [17, 64, false]
+  - [17, 64, true]
+  - [1024, 64, false]
+  - [1024, 64, true]
+  - [16384, 64, false]
+  - [16384, 64, true]
 rad2deg:
   shape_desc: (B), M, N
   shapes:
@@ -7899,6 +8936,16 @@ reciprocal_:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+recompute_w_u_fwd:
+  shape_desc: B, T, H, K, V, BT, seq_lens... (seq_lens omitted for single sequence)
+  shapes:
+  - [1, 23, 64, 128, 128, 64, 4, 19]
+  - [1, 448, 32, 128, 128, 64, 64, 127, 257]
+  - [1, 4096, 32, 128, 128, 64, 1024, 1024, 1024, 1024]
+  - [1, 8192, 32, 128, 128, 64]
+  - [1, 8192, 64, 128, 128, 64]
+  - [1, 8192, 64, 128, 128, 64, 1300, 547, 2048, 963, 271, 3063]
+  - [1, 8192, 96, 128, 128, 64]
 reflection_pad1d:
   shape_desc: M, N
   shapes:
@@ -8396,6 +9443,17 @@ rsub_tensor:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+run_kda_projection_overlap:
+  shape_desc: TP8 local decode token count (BF16, hidden size 7168)
+  shapes:
+  - [1]
+  - [2]
+  - [3]
+  - [8]
+  - [14]
+  - [15]
+  - [32]
+  - [128]
 rwkv_ka_fusion:
   shape_desc: M, N
   shapes:
@@ -8620,6 +9678,13 @@ select_scatter:
   - [1024, 65536]
   - [10000, 256]
   - [10000, 65536]
+select_scatter_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [4, 16]
+  - [16, 32]
+  - [64, 64]
+  - [128, 128]
 selu:
   shape_desc: (B), M, N
   shapes:
@@ -8722,6 +9787,13 @@ sigmoid_backward:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+sign_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
 signbit:
   shape_desc: (B), M, N
   shapes:
@@ -8850,6 +9922,13 @@ silu_backward:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+silu_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
 sin:
   shape_desc: (B), M, N
   shapes:
@@ -8943,6 +10022,13 @@ slice_scatter:
   - [1024, 65536]
   - [10000, 256]
   - [10000, 65536]
+slice_scatter_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [4, 16]
+  - [16, 32]
+  - [64, 64]
+  - [128, 128]
 smooth_l1_loss:
   shape_desc: (B), M, N
   shapes:
@@ -9053,6 +10139,20 @@ softplus:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+softplus_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
+softplus_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
 softshrink:
   shape_desc: (B), M, N
   shapes:
@@ -9070,6 +10170,20 @@ softshrink:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+softshrink_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
+softshrink_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [257]
+  - [4096]
+  - [1048576]
+  - [16777216]
 softshrink_out:
   shape_desc: (B), M, N
   shapes:
@@ -9099,6 +10213,13 @@ sort:
   - [1024, 512]
   - [16, 131072]
   - [8, 262144]
+sort_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [4, 16]
+  - [16, 32]
+  - [64, 64]
+  - [128, 128]
 sort_stable:
   shape_desc: M, N
   shapes:
@@ -9111,6 +10232,15 @@ sort_stable:
   - [1024, 512]
   - [16, 131072]
   - [8, 262144]
+sparse_addmm:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 512, 512, 512]
+  - [8, 1024, 1024, 1024]
+  - [16, 2048, 2048, 2048]
+  - [4, 4096, 4096, 4096]
+  - [2, 4096, 1024, 4096]
+  - [8, 4096, 256, 4096]
 sparse_attention:
   shape_desc: B, M, KV_LEN, TOPK, H, D
   shapes:
@@ -9134,7 +10264,25 @@ sparse_flash_attention:
   - [8, 48000, 2560]
   - [16, 48000, 2560]
   - [16, 48000, 48000]
+sparse_mm:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 512, 512, 512]
+  - [8, 1024, 1024, 1024]
+  - [16, 2048, 2048, 2048]
+  - [4, 4096, 4096, 4096]
+  - [2, 4096, 1024, 4096]
+  - [8, 4096, 256, 4096]
 sparse_mm_reduce_impl:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 512, 512, 512]
+  - [8, 1024, 1024, 1024]
+  - [16, 2048, 2048, 2048]
+  - [4, 4096, 4096, 4096]
+  - [2, 4096, 1024, 4096]
+  - [8, 4096, 256, 4096]
+sparse_mm_reduce_impl_backward:
   shape_desc: B, M, N, K
   shapes:
   - [2, 512, 512, 512]
@@ -9173,6 +10321,15 @@ sparse_sampled_addmm_out:
   - [1, 4096, 4096, 64]
   - [2, 4096, 1024, 512]
   - [2, 1024, 1000, 384]
+sparse_sum:
+  shape_desc: M, N
+  shapes:
+  - [128, 128]
+  - [512, 512]
+  - [2048, 2048]
+  - [4096, 4096]
+  - [1024, 4096]
+  - [4096, 256]
 special_i0e:
   shape_desc: (B), M, N
   shapes:
@@ -9646,6 +10803,14 @@ tile:
   - [16, 256, 256]
   - [512, 512, 512]
   - [64, 64, 64, 64]
+to_copy_backward:
+  shape_desc: M, N, K
+  shapes:
+  - [64]
+  - [1024]
+  - [65536]
+  - [1024, 1024]
+  - [64, 64, 256]
 top_k_per_row_decode:
   shape_desc: vocab_size, top_k
   shapes:
@@ -9772,6 +10937,14 @@ tril_out_transposed:
   - [1024, 1024]
   - [16, 128, 128]
   - [512, 32, 32]
+trilinear_backward:
+  shape_desc: M, N, K
+  shapes:
+  - [2, 32]
+  - [32, 32]
+  - [256, 256]
+  - [1024, 1024]
+  - [64, 64, 256]
 triu:
   shape_desc: M, N
   shapes:
@@ -9842,6 +11015,130 @@ trunc_divide_:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+try_low_latency_gemm:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 1536, 128]
+  - [8, 1536, 128]
+  - [1, 3072, 128]
+  - [9, 3072, 128]
+  - [1, 1536, 7168]
+  - [16, 1536, 7168]
+  - [1, 3072, 7168]
+  - [4, 3072, 7168]
+  - [1, 2112, 7168]
+  - [16, 2112, 7168]
+  - [1, 2304, 1536]
+  - [8, 2304, 1536]
+  - [1, 4608, 1536]
+  - [3, 4608, 1536]
+  - [1, 3584, 7168]
+  - [3, 3584, 7168]
+  - [1, 6288, 7168]
+  - [3, 6288, 7168]
+  - [1, 12448, 7168]
+  - [3, 12448, 7168]
+  - [1, 7168, 768]
+  - [2, 7168, 768]
+  - [1, 7168, 1536]
+  - [2, 7168, 1536]
+  - [1, 7168, 3072]
+  - [3, 7168, 3072]
+  - [1, 7168, 3584]
+  - [3, 7168, 3584]
+  - [1, 7168, 4224]
+  - [2, 7168, 4224]
+  - [1, 7168, 8448]
+  - [2, 7168, 8448]
+  - [1, 7168, 14336]
+  - [2, 7168, 14336]
+  - [1, 20480, 7168]
+  - [3, 20480, 7168]
+try_low_latency_gemm_residual:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 7168, 3584]
+  - [2, 7168, 3584]
+  - [3, 7168, 3584]
+  - [4, 7168, 3584]
+try_low_latency_gemm_vs_linear:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 1536, 128]
+  - [8, 1536, 128]
+  - [1, 3072, 128]
+  - [9, 3072, 128]
+  - [1, 1536, 7168]
+  - [16, 1536, 7168]
+  - [1, 3072, 7168]
+  - [4, 3072, 7168]
+  - [1, 2112, 7168]
+  - [16, 2112, 7168]
+  - [1, 2304, 1536]
+  - [8, 2304, 1536]
+  - [1, 4608, 1536]
+  - [3, 4608, 1536]
+  - [1, 3584, 7168]
+  - [3, 3584, 7168]
+  - [1, 6288, 7168]
+  - [3, 6288, 7168]
+  - [1, 12448, 7168]
+  - [3, 12448, 7168]
+  - [1, 7168, 768]
+  - [2, 7168, 768]
+  - [1, 7168, 1536]
+  - [2, 7168, 1536]
+  - [1, 7168, 3072]
+  - [3, 7168, 3072]
+  - [1, 7168, 3584]
+  - [3, 7168, 3584]
+  - [1, 7168, 4224]
+  - [2, 7168, 4224]
+  - [1, 7168, 8448]
+  - [2, 7168, 8448]
+  - [1, 7168, 14336]
+  - [2, 7168, 14336]
+  - [1, 20480, 7168]
+  - [3, 20480, 7168]
+try_low_latency_gemm_vs_vllm_plan:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 1536, 128]
+  - [8, 1536, 128]
+  - [1, 3072, 128]
+  - [9, 3072, 128]
+  - [1, 1536, 7168]
+  - [16, 1536, 7168]
+  - [1, 3072, 7168]
+  - [4, 3072, 7168]
+  - [1, 2112, 7168]
+  - [16, 2112, 7168]
+  - [1, 2304, 1536]
+  - [8, 2304, 1536]
+  - [1, 4608, 1536]
+  - [3, 4608, 1536]
+  - [1, 3584, 7168]
+  - [3, 3584, 7168]
+  - [1, 6288, 7168]
+  - [3, 6288, 7168]
+  - [1, 12448, 7168]
+  - [3, 12448, 7168]
+  - [1, 7168, 768]
+  - [2, 7168, 768]
+  - [1, 7168, 1536]
+  - [2, 7168, 1536]
+  - [1, 7168, 3072]
+  - [3, 7168, 3072]
+  - [1, 7168, 3584]
+  - [3, 7168, 3584]
+  - [1, 7168, 4224]
+  - [2, 7168, 4224]
+  - [1, 7168, 8448]
+  - [2, 7168, 8448]
+  - [1, 7168, 14336]
+  - [2, 7168, 14336]
+  - [1, 20480, 7168]
+  - [3, 20480, 7168]
 unfold_backward:
   shape_desc: M, N
   shapes:
@@ -9953,6 +11250,13 @@ unsafe_index:
     - - [2, 128]
       - [2, 128]
       - [2, 128]
+unsafe_masked_index_put_accumulate_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [4, 16]
+  - [16, 32]
+  - [64, 64]
+  - [128, 128]
 upsample_bicubic2d_aa:
   shape_desc: N, C, H, W
   shapes:

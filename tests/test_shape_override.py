@@ -41,6 +41,24 @@ def test_arity_normalization_is_preserved(monkeypatch):
     assert b.shapes == [(64, 64, 64)]
 
 
+def test_backward_shape_cap_is_preserved(monkeypatch):
+    # upstream set_shapes() drops backward shapes over MAX_BACKWARD_ELEMENTS;
+    # putting the yaml shapes back must keep that budget.
+    class Backward(FakeBenchmark):
+        is_backward = True
+        MAX_BACKWARD_ELEMENTS = 4
+
+    monkeypatch.setattr(plugin, "_entries", {"op": {"shapes": [[2, 2], [3, 3]]}})
+    b = Backward("op", [(9, 9)])
+    b.shapes = [(9, 9)]
+    plugin._apply_entry(b)
+    assert b.shapes == [(2, 2)]
+    # if none fit, upstream keeps the list rather than measuring nothing
+    monkeypatch.setattr(plugin, "_entries", {"op": {"shapes": [[9, 9]]}})
+    plugin._apply_entry(b)
+    assert b.shapes == [(9, 9)]
+
+
 def test_standard_input_fn_signature():
     assert plugin._takes_shape_dtype_device(lambda shape, dtype, device: None)
     assert not plugin._takes_shape_dtype_device(lambda b, m, n, k, dtype, device, t: None)

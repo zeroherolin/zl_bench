@@ -24,7 +24,7 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 | `_shape_override_plugin` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
 | `_autotune_record_plugin` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
 | `_cudagraph_plugin` | 用预热后的 CUDA graph 计时，失败时回退到 `do_bench` 并打标记（见[计时](#计时)） | 需要与别人的普通 `do_bench` 数字对齐时 |
-| `_pretty_report_plugin` | 把结果表中所有行都相同的输入折叠起来并着色；列名和 `SUCCESS`/`FAILED` 字样保持上游原样，日志解析不受影响 | 需要与上游原始表格逐字一致时 |
+| `_pretty_report_plugin` | 把结果表中所有行都相同的输入折叠起来并着色；列名和 `SUCCESS`/`FAILED`/`SKIPPED` 字样保持上游原样，日志解析不受影响 | 需要与上游原始表格逐字一致时 |
 | `_ir_dump_plugin` | 记录每个编译变体、它在各 shape 下的实际使用和每个结果行运行过的 kernel，退出时写出 `ttgir/`、`ttir/` 与 `rows.tsv`（见 [IR 落盘](#ir-落盘)） | 不关 |
 
 ## 为什么要 replay
@@ -156,15 +156,15 @@ A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器�
 
 一份 shape 集同时服务两个仓库，而同一个名字在两边不一定是同一个东西：`fused_recurrent_gated_delta_rule` 在两个仓库里都是 op_name，在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，哪一方拿到另一方的条目都会解包失败。因此键可以加限定，`vllm:<名字>` 或 `main:<名字>`：只对该仓库生效，并在那里优先于普通键。上游自己读取文件，不认识限定键，所以 `run_pytest.sh` 把 shape 集按被测仓库解析（`shape_set.py`）后交给上游，并存档为本次运行的 `shapes.yaml`。`gen_inventory.py --refresh-shapes` 首次并入某个 core_shapes 键时，如果另一个仓库也用这个名字却没有定义这个键，或者定义了不同的 shape，就给它加限定；集合里已有的键保持原来的形式。
 
-1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同。
+1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同。随后会重新应用上游的反向 shape 上限（`MAX_BACKWARD_ELEMENTS`）。
 2. **`get_input_iter` 里写死了列表、完全不读 `self.shapes`**（conv padding、pool、nll、scaled_softmax 等族）：按 yaml 的每个 shape，经该类标准的 `input_fn(shape, dtype, device)` 生成输入。没有这种 `input_fn` 的类保持不变。
-3. **特殊的输入构造**，按类名注册：`UpsampleBicubic2dAaBackwardBenchmark`、`FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark` 和 `FlashmlaSparseBenchmark` 用配置表或 `TestParam` 对象构造输入；`CutlassScaledMMPerfKit` 从一个 (M, N, K) 列表中抽样 case，替换的是这个列表，量化模式的组合保持上游定义。这些依赖上游内部实现，不匹配时表现为 benchmark 失败，而不是悄悄换了输入。
+3. **特殊的输入构造**，按类名注册：`UpsampleBicubic2dAaBackwardBenchmark` 和 `FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark` 用配置表或 `TestParam` 对象构造输入；`CutlassScaledMMPerfKit` 从一个 (M, N, K) 列表中抽样 case，替换的是这个列表，量化模式的组合保持上游定义。这些依赖上游内部实现，不匹配时表现为 benchmark 失败，而不是悄悄换了输入。
 
 完全不读 shape 的 benchmark，如按 case 参数化的 `scaled_mm_benchmark`，始终跑内置 shape。
 
 ### 一次运行实际测了哪些 shape
 
-一份什么都没驱动的 yaml，看上去和起作用的 yaml 完全一样：上游静默回退，运行照样通过。键是 benchmark 的 op_name，它不一定等于测试函数名，有些 benchmark 在两个仓库里还不一样（`test_fused_marlin_moe_w8a16_int8` 在 FlagGems 里是 `fused_marlin_moe_w8a16_int8`，在 FlagGems-vllm 里是 `fused_marlin_moe_w8a16`），上游也时不时改 op_name。所以插件在每个 benchmark 的 `init_user_config` 返回之后（包括子类重写的版本）记下它的 shape，并在 session 结束时为每个 benchmark 打印一行来源：`shapes of mm: 1 of the 1 of key 'mm'`、`... of class key 'Benchmark'`，或 `its own 6 (class key 'Benchmark' not used)`。
+一份什么都没驱动的 yaml，看上去和起作用的 yaml 完全一样：上游静默回退，运行照样通过。键是 benchmark 的 op_name，它不一定等于测试函数名，有些 benchmark 在两个仓库里还不一样（`test_flash_attn_varlen_opt_func` 在 FlagGems 里是 `flash_attn_varlen_opt_func`，在 FlagGems-vllm 里是 `flash_attn_varlen_func`），上游也时不时改 op_name。所以插件在每个 benchmark 的 `init_user_config` 返回之后（包括子类重写的版本）记下它的 shape，并在 session 结束时为每个 benchmark 打印一行来源：`shapes of mm: 1 of the 1 of key 'mm'`、`... of class key 'Benchmark'`，或 `its own 6 (class key 'Benchmark' not used)`。
 
 只有当这个来源不可能是 shape 文件作者的本意时，才打印 `SHAPE_KEYS_UNUSED`（批量运行会把它带进备注列）：
 
@@ -176,7 +176,7 @@ shape 是条目的子集不算问题：有几个 benchmark 会去掉显存放不
 
 ## 多卡并行 sweep
 
-shape 多时 sweep 占主导：`fused_marlin_moe_w4a16_mxfp4` 的 53 个 shape，record 一次用了 3755 秒，而被测 kernel 的耗时合计只有 49 毫秒，2858 个编译变体中 2645 个是 sweep 落选者；用同样的 config replay 只需 196 秒。
+shape 多时 sweep 占主导：一个包含几十个 shape 的 marlin MoE 条目，record 一次用了 3755 秒，而被测 kernel 的耗时合计只有 49 毫秒，2858 个编译变体中 2645 个是 sweep 落选者；用同样的 config replay 只需 196 秒。
 
 `_parallel_warmup_plugin` 在 record/replay 插件配置之前运行。它把 shape 集里每个条目的 shape 轮转分片（shape 列表通常有序，按连续块切会让一个分片拿到所有大 shape），每个分片起一个 pytest 子进程并绑定一张卡，把各分片的记录合并进本次运行的 `autotune_records/<op>.json`，再把本次运行切换为 replay 这些 config。之所以每个条目都分，是因为 benchmark 读的条目以它的 op_name 为键（不一定等于测试名），也可能是类名键；都按同样方式分，无论它读哪个，各分片合起来都能覆盖。shape 数少于分片数的条目会在多出的分片里重复，而不是缺席：缺席时上游会回退到没人指定的 shape。随后的测量走普通的单卡路径。用子进程而不用 pytest-xdist，是因为 import FlagGems 会创建 CUDA context，fork 出的 worker 无法沿用。
 
@@ -187,4 +187,5 @@ shape 多时 sweep 占主导：`fused_marlin_moe_w4a16_mxfp4` 的 53 个 shape�
 - 上游 benchmark 体系：`benchmark/base.py` 的 `Benchmark` 类（`set_shapes`、`init_user_config`、`get_input_iter`，主仓另有 Case API），conftest 的 `--shape_file`、`--level`、`--mode`、`--dtypes` 选项，`consts.BenchmarkResult`（打印它即输出一张结果表）和 `consts.BenchmarkMetrics`（每个结果行一个）。行追踪既能跟上测量之前创建的行（基类的做法），也能跟上测量之后创建的行；shape 标签依赖输入迭代器遍历 `self.shapes`。两个仓库各带一份，插件使用正在运行的那个 `benchmark` 包。
 - LibTuner 位于 `<包>.utils.libentry`；`_autotune_record_plugin` 给实际被 import 的包（`flag_gems` 或 `flaggems_vllm`）打补丁。
 - Triton 提供 `knobs.compilation.listener`、`kernel_load_end_hook` 和 `launch_enter_hook`（FlagTree 的 Triton 3.6 满足）。
+- FlagGems-vllm 的根 `conftest.py` 会强制 fd capture 并把 `showcapture` 设为 `no`，这会让结果表进不了 `run.log`；`run_pytest.sh` 关闭 pytest 的 capture 插件（`-p no:capture`）来替代 `-s`。
 - 插件通过 monkeypatch 挂钩上游内部结构。上游大版本更新后行为异常时，先检查各插件启动时是否仍打印注册信息。

@@ -132,4 +132,5 @@ def test_the_shipped_sets_resolve_for_both_repos():
         for repo in ("main", "vllm"):
             view = shape_set.resolve(entries, repo)
             assert view and all(shape_set.split_key(k)[0] is None for k in view), path.name
-            assert all(isinstance(v, dict) and v.get("shapes") for v in view.values()), path.name
+            assert all(isinstance(v, dict) and (v.get("shapes") or "shape_desc" in v)
+                       for v in view.values()), path.name

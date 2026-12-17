@@ -18,15 +18,11 @@ vllm:glm5_numeric_performance
 resolve_conj
 
 # ==== upstream benchmark bugs [2026-11-11]
-# set_shapes() signature does not match the base-class call (TypeError)
-get_paged_mqa_logits_metadata
 # is_backward takes grads of tensors not in the graph (allow_unused)
 embedding_backward
 margin_ranking_loss_backward
 # flag_gems has no swapdims_ (AttributeError)
 swapdims_
-# baseline signature mismatch (unexpected keyword 'q')
-fp8_fp4_paged_mqa_logits
 # dedicated test_blas_perf_parallel harness whose shape-kind semantics clash
 # with the shared shape sets (zl_bench only); plain mul is covered elsewhere
 perf_mul
@@ -40,18 +36,32 @@ vllm:gemma_rms_norm
 max_pool3d
 # a correctness test, not a benchmark
 special_log1p_non_tensor
-# unit tests of the scaled_mm benchmark harness, next to its two benchmarks
-native_probe_output_preserves_unexpected_diagnostics
-native_rejection_still_runs_candidate
-runtime_skips_errors_and_baseline_state
-metadata_and_candidate_modes_do_not_probe_native
-grouped_tables_preserve_rows_and_baseline_state
+# unit tests of the quantize_and_insert_k_cache benchmark harness
+vllm:batch_rates_and_bottleneck
+vllm:batch_rejects_incomplete_measurements
+vllm:config_and_keys_cover_actual_workloads
+vllm:semantic_key_preserves_routing_distinctions
+vllm:real_hardware_factors
+vllm:rejects_unusable_baseline
+vllm:event_benchmark_preserves_nvidia_grid
+vllm:equivalent_rejects_mismatched_event_protocol
+vllm:equivalent_validates_h100_event_workload
+vllm:h800_scaling_table_uses_latency_collector
+vllm:same_device_ignores_historical_baseline
+vllm:thead_mixed_run_selects_baseline_per_operator
+vllm:same_device_times_both_writers_without_scaling
+vllm:equivalent_times_with_device_events
+vllm:thead_summary_lists_slow_points_and_preserves_moe_output
+# unit tests of the megamoe benchmark harness
+vllm:megamoe_benchmark_cli_contract
+vllm:megamoe_rank_sample_aggregation
+vllm:megamoe_rank_sample_aggregation_rejects_invalid_input
 # needs the pytest-benchmark fixture (not the FlagGems Benchmark framework)
 vllm:triton_unified_attention_perf
 # print their own table or json lines
 vllm:chunk_kda_with_fused_gate_perf
 vllm:fused_recurrent_kda
-vllm:expand_pools_and_append_tail_perf
+vllm:glm5_cache_performance
 vllm:graph_api_latency
 # own output format as well, and over 30 min (the timeout of a screen)
 vllm:perf_chunk_gla
@@ -59,10 +69,7 @@ vllm:perf_chunk_gla
 # ==== environment limits (recheck after environment changes) [2026-11-11]
 # cuDNN frontend error: "The dim for input_names::Stats is invalid"
 perf_scaled_dot_product_cudnn_attention_backward
-# vllm 0.20.2: no vllm.utils.deep_gemm.fp8_mqa_logits
-fp8_mqa_logits
 # vllm 0.20.2: the DeepGEMM baseline takes other arguments (TypeError)
-fp8_fp4_mqa_logits
 vllm:fp8_fp4_mqa_logits
 vllm:fp8_fp4_paged_mqa_logits
 # vllm 0.20.2: its fla.ops.kda has no _chunk_kda_fwd_with_cumulative_g; 3 of 9 cases

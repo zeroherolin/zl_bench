@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
 """Rebuild the batch op inventory and refresh the shape sets against upstream.
 
-Statically scans test_*.py under each FlagGems repo's benchmark/, including
-test_-prefixed subdirs such as test_FLA/ (op_file keeps the relative path minus
-prefix and suffix, so run_pytest.sh's `benchmark/test_${OP_FILE}.py` still
-resolves; paths without the test_ prefix, e.g. models_benchmark/, are out of
-scope):
+Statically scans test_*.py under each FlagGems repo's benchmark/ (skipping
+deprecated/ and framework harness files), including test_-prefixed subdirs
+such as test_FLA/ (op_file keeps the relative path minus prefix and suffix, so
+run_pytest.sh's `benchmark/test_${OP_FILE}.py` still resolves; paths without
+the test_ prefix, e.g. models_benchmark/, are out of scope):
 
 - one inventory row per module-level test_* function: op (function name minus
   test_, run_pytest.sh's OP) and op_file (file name minus test_ and .py,
   run_pytest.sh's OP_FILE);
 - marked_skip: the function carries an unconditional pytest.mark.skip, so it
   always SKIPs and the batch drops it by default;
-- op_names: the op_name string constants (op_name= keyword arguments and the
-  first positional string of super().__init__ in *Benchmark classes), used to
-  validate shape yaml keys;
+- op_names: the op_names a test can construct: op_name= keyword arguments,
+  positional strings of *Benchmark calls, upstream's derived `_backward`
+  suffix, FlagGems-vllm baseline module OP_NAME constants, and SHAPE_CONFIG_KEYS
+  entries; used to validate shape yaml keys;
 - with --verify-collect, a pytest --collect-only run confirms each function is
   collectable (seen by the AST != collected by pytest: import failures and
   conditional definitions differ).
@@ -124,42 +125,124 @@ def _is_unconditional_skip(dec: ast.AST) -> bool:
 
 
 def _op_names_in(node: ast.AST) -> Set[str]:
-    """op_name string constants under node, in the three upstream spellings:
+    """op_name string constants under node, in the upstream spellings:
     1. an op_name= keyword argument of any call;
     2. the first positional string of super().__init__ (FusedDeepseekV4...);
-    3. the first positional string when instantiating a *Benchmark class
+    3. positional string arguments of a *Benchmark instantiation
        (ScaledMMBenchmark("scaled_mm", ...), where the name is forwarded
-       through a parameter and never reaches super() as a constant).
+       through a parameter and never reaches super() as a constant; a
+       BackwardBenchmark("cat", "cat_backward") passes the forward name and
+       the op_name as its first two strings).
+    Benchmark.__init__ appends "_backward" to an op_name that carries
+    is_backward=True and lacks it (addbmm -> addbmm_backward), so that
+    derived name is recorded too.
     A false positive only keeps an unused key in the shape yaml."""
     names: Set[str] = set()
+
+    def add(name: Optional[str], backward: bool) -> None:
+        if not name:
+            return
+        names.add(name)
+        # Benchmark.__init__ appends "_backward" when the name does not contain
+        # it anywhere ("acosh_backward_" already does).
+        if backward and "_backward" not in name:
+            names.add(name + "_backward")
+
     for sub in ast.walk(node):
         if not isinstance(sub, ast.Call):
             continue
+        backward = any(
+            kw.arg == "is_backward" and isinstance(kw.value, ast.Constant)
+            and kw.value.value is True
+            for kw in sub.keywords)
         for kw in sub.keywords:
             if kw.arg == "op_name" and isinstance(kw.value, ast.Constant) \
                     and isinstance(kw.value.value, str):
-                names.add(kw.value.value)
-        first_str = (sub.args[0].value
-                     if sub.args and isinstance(sub.args[0], ast.Constant)
-                     and isinstance(sub.args[0].value, str) else None)
-        if first_str is None:
-            continue
+                add(kw.value.value, backward)
         func = sub.func
-        if (isinstance(func, ast.Attribute) and func.attr == "__init__"
-                and isinstance(func.value, ast.Call)
-                and isinstance(func.value.func, ast.Name)
-                and func.value.func.id == "super"):
-            names.add(first_str)
+        is_super_init = (
+            isinstance(func, ast.Attribute) and func.attr == "__init__"
+            and isinstance(func.value, ast.Call)
+            and isinstance(func.value.func, ast.Name)
+            and func.value.func.id == "super")
         callee = func.id if isinstance(func, ast.Name) else (
             func.attr if isinstance(func, ast.Attribute) else "")
-        if callee.endswith("Benchmark"):
-            names.add(first_str)
+        if is_super_init:
+            if sub.args and isinstance(sub.args[0], ast.Constant) \
+                    and isinstance(sub.args[0].value, str):
+                add(sub.args[0].value, backward)
+        elif callee.endswith("Benchmark"):
+            for arg in sub.args:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    add(arg.value, backward)
     return names
+
+
+def _baseline_op_names(root: Path) -> Dict[str, str]:
+    """{module stem: OP_NAME constant} of the checkout's baseline/*.py modules.
+
+    FlagGems-vllm tests such as test_top_k_per_row_decode.py take their op_name
+    from the baseline module (`from baseline import top_k_per_row_decode` ->
+    `op_name=top_k_per_row_decode.OP_NAME`), so the constant is not a literal in
+    the test file. Reading the assignment keeps their shape keys recognized."""
+    out: Dict[str, str] = {}
+    base = root / "baseline"
+    if not base.is_dir():
+        return out
+    for path in sorted(base.glob("*.py")):
+        try:
+            tree = ast.parse(path.read_text())
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                    and isinstance(node.targets[0], ast.Name) \
+                    and node.targets[0].id == "OP_NAME" \
+                    and isinstance(node.value, ast.Constant) \
+                    and isinstance(node.value.value, str):
+                out[path.stem] = node.value.value
+                break
+    return out
+
+
+def _baseline_imports(tree: ast.AST, baseline_names: Dict[str, str]) -> Set[str]:
+    """op_names pulled in by `from baseline import <module>` imports in tree."""
+    found: Set[str] = set()
+    for sub in ast.walk(tree):
+        if isinstance(sub, ast.ImportFrom) and (sub.module or "").split(".")[0] == "baseline":
+            for alias in sub.names:
+                name = baseline_names.get(alias.name)
+                if name:
+                    found.add(name)
+    return found
+
+
+def _shape_config_keys_in(tree: ast.AST) -> Set[str]:
+    """String constants of SHAPE_CONFIG_KEYS tuples (upstream's extra shape keys).
+
+    A benchmark such as FlagGems-vllm's ParallelW8A8BlockMatmulBenchmark reads
+    its shapes from the first key of SHAPE_CONFIG_KEYS that the yaml has, so
+    those keys are legitimate shape-set entries even when they match no op_name."""
+    keys: Set[str] = set()
+    for sub in ast.walk(tree):
+        if isinstance(sub, (ast.Assign, ast.AnnAssign)):
+            targets = sub.targets if isinstance(sub, ast.Assign) else [sub.target]
+            if not any(isinstance(t, ast.Name) and t.id.endswith("SHAPE_CONFIG_KEYS")
+                       for t in targets) or sub.value is None:
+                continue
+            try:
+                value = ast.literal_eval(sub.value)
+            except (ValueError, SyntaxError):
+                continue
+            if isinstance(value, (list, tuple)):
+                keys.update(v for v in value if isinstance(v, str))
+    return keys
 
 
 def scan_repo(label: str, root: Path) -> Tuple[List[Dict[str, str]], Set[str]]:
     """(inventory rows, every op_name in the repo)."""
     bench = root / "benchmark"
+    baseline_names = _baseline_op_names(root)
     rows: List[Dict[str, str]] = []
     op_names_all: Set[str] = set()
     for path in sorted(bench.rglob("test_*.py")):
@@ -173,7 +256,8 @@ def scan_repo(label: str, root: Path) -> Tuple[List[Dict[str, str]], Set[str]]:
         except SyntaxError as exc:
             print(f"[gen] warning: cannot parse {path}, skipped: {exc}", file=sys.stderr)
             continue
-        op_names_all |= _op_names_in(tree)
+        imported_ops = _baseline_imports(tree, baseline_names)
+        op_names_all |= _op_names_in(tree) | imported_ops | _shape_config_keys_in(tree)
         op_file = str(rel)[len("test_"):-len(".py")]
         for node in tree.body:
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -181,7 +265,7 @@ def scan_repo(label: str, root: Path) -> Tuple[List[Dict[str, str]], Set[str]]:
             if not node.name.startswith("test_"):
                 continue
             marked = any(_is_unconditional_skip(d) for d in node.decorator_list)
-            func_ops = sorted(_op_names_in(node))
+            func_ops = sorted(_op_names_in(node) | imported_ops)
             rows.append({
                 "repo": label,
                 "op": node.name[len("test_"):],
@@ -365,9 +449,14 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
 
 
 def _benchmark_modules(repos: List[Tuple[str, Path]]):
-    """(repo label, parsed module) of every Python file under the repos' benchmark/."""
+    """(repo label, parsed module) of every Python file under the repos' benchmark/,
+    except retired benchmarks (deprecated/) and framework harness tests."""
     for label, root in repos:
-        for path in sorted((root / "benchmark").rglob("*.py")):
+        bench = root / "benchmark"
+        for path in sorted(bench.rglob("*.py")):
+            rel = path.relative_to(bench)
+            if "deprecated" in rel.parts or rel.name in HARNESS_TEST_FILES:
+                continue
             try:
                 yield label, ast.parse(path.read_text(errors="replace"))
             except SyntaxError:
@@ -381,7 +470,7 @@ def hardcoded_shape_users(repos: List[Tuple[str, Path]]) -> Dict[str, Set[str]]:
     key of its own accord: _shape_override_plugin feeds it the entry of its op_name,
     and without one it runs its whole hardcoded list. The op_names are the op_name=
     keywords of the calls to the class, over both repos (they share most classes but
-    not always the op_name, e.g. fused_marlin_moe_w8a16_int8 / fused_marlin_moe_w8a16).
+    not always the op_name).
     """
     hardcoded: Set[str] = set()
     users: Dict[str, Set[str]] = {}

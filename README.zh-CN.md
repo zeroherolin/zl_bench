@@ -39,20 +39,20 @@ zl_bench 是基于 [FlagGems](https://github.com/flagos-ai/FlagGems) 与 [FlagGe
 - **每次测量都留 IR。** 每次运行保留实际用到的 ttgir（按 shape 分组、命名可读）、可离线重编译的 ttir 和编译参数，以及每个结果行实际运行了哪些 kernel。
 - **编译差异门控。** 用两个编译器构建把记录下的 ttir 一直编译到 cubin，只对 kernel 有变化的结果行做 A/B，比跑全量快一到两个数量级。
 - **统计化 A/B。** 两侧在同一张卡上交替运行多轮；每个结果行由秩检验和逐轮配对的符号检验给出判定，判不了的自动补轮；二进制没变的行作为对照组，实测误报率。
-- **批量筛查。** 在多卡上跑两个仓库的 1800 多个 benchmark，支持超时、重试、断点续跑和逐行汇总。
+- **批量筛查。** 在多卡上跑两个仓库的 2200 多个 benchmark，支持超时、重试、断点续跑和逐行汇总。
 - **shape 由 yaml 说了算。** 一份 yaml 决定所有算子的 shape，包括在代码里写死 shape 的 benchmark。
 
 实现原理见 [docs/design.zh-CN.md](docs/design.zh-CN.md)。
 
 ## 测试版本
 
-zl_bench 会 monkeypatch 上游内部实现，可用性与测试时的上游版本绑定。本 README 的所有内容，包括[全量参考](#批量测试)和 `ops/dismiss.txt`，都基于以下 commit：
+zl_bench 会 monkeypatch 上游内部实现，可用性与测试时的上游版本绑定。下表列出了插件、算子清单与 shape 集核对所用的 commit；[全量参考](#批量测试)和 `ops/dismiss.txt` 则来自上一次筛查：
 
 | 组件 | Commit | 日期 | 来源 |
 |---|---|---|---|
-| FlagGems | [`a4e2556d5`](https://github.com/flagos-ai/FlagGems/commit/a4e2556d5) | 2026-11-04 | `flagos-ai/FlagGems` master |
-| FlagGems-vllm | [`a579b7c`](https://github.com/flagos-ai/FlagGems-vllm/commit/a579b7c) | 2026-11-10 | `flagos-ai/FlagGems-vllm` main |
-| FlagTree | [`6d7597f66`](https://github.com/flagos-ai/FlagTree/commit/6d7597f66) | 2026-11-10 | `flagos-ai/FlagTree` main |
+| FlagGems | [`7832943bb3`](https://github.com/flagos-ai/FlagGems/commit/7832943bb3) | 2026-12-17 | `flagos-ai/FlagGems` master |
+| FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
+| FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
 环境：NVIDIA H20（Hopper，驱动 570.158.01）、CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2。换用其他上游版本时，先重建算子清单、刷新 shape 集（见[跟进上游更新](#跟进上游更新)）；每个 `run.log` 都会记录实际使用的 Triton 路径，以及编译器和算子仓库的 git 版本。
 
@@ -114,7 +114,7 @@ run 目录里有日志、本次选中的 autotune config 和 IR（见[产物](#�
 OP=softmax OP_FILE=softmax bash run_pytest.sh                            # FlagGems
 FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
   OP_FILE=fused_marlin_moe_w4a16_mxfp4 bash run_pytest.sh                # FlagGems-vllm
-SHAPE_FILE=shape/DeepSeek-V4-Flash-p32768d1024.yaml bash run_pytest.sh   # 换一个 shape 集
+SHAPE_FILE=shape/all_ops_single.yaml bash run_pytest.sh                  # 换一个 shape 集
 ```
 
 两个仓库有同名但实现不同的算子，测哪个由 `FLAGGEMS_DIR` 决定。测量始终是单进程单卡，这是计时可比的前提；用 `CUDA_VISIBLE_DEVICES` 选卡。`run.log` 开头记录 triton 路径、编译器与算子仓库的 git 版本（有未提交改动时带 `-dirty`），以及 `FLAGTREE_*`/`TRITON_*`/`MLIR_*` 环境变量，A/B 两侧对账时先核对这几行。
@@ -223,14 +223,14 @@ python run_batch.py --ops-file my_ops.txt --env FLAGTREE_XXX=1
 - 算子开始前，它的卡必须空闲：`nvidia-smi` 里没有进程，且已用显存不到 1 GiB（其他容器的进程不会列出）。同卡上的其他进程会同时干扰计时和调优，所以批次会等待（`--busy-gpu wait`，默认；`warn` 照常测量并在备注里记 `gpu_busy`）。卡号与 `nvidia-smi` 一致（`CUDA_DEVICE_ORDER=PCI_BUS_ID`）。
 - 批量数字只用于筛查：多张卡同时跑会通过功耗和散热互相影响。可疑算子用[重复测量 A/B](#重复测量-ab) 确认。
 
-**全量参考**（[测试版本](#测试版本)，7×H20，`--dtypes bfloat16`，单 shape 集）：`--all` 选出 1876 个算子，耗时 5 小时 55 分，合计 38 GPU 小时。PASS 1822、SKIP 54，10241 个结果行全部 SUCCESS。SKIP 都来自上游：skipif（缺 TransformerEngine 或 vLLM 参考实现、只支持其他厂商或架构、需要多 rank 或多卡启动）或 xfail。每个算子中位 46 秒（不需要重试的 43 秒，重跑过的 79 秒，多数是去掉 dtype 过滤后重跑），90 分位 112 秒，最长 24 分钟（`convolution_double_backward`）。因上游或环境问题失败、或不打印 FlagGems 结果表的算子列在 `ops/dismiss.txt` 里。多 shape 集上每个算子中位约一分钟，record 模式下最长要两小时（`chunk_gdn2`），所以要设 `--op-timeout 7200`。
+**全量参考**（上一次筛查，7×H20，`--dtypes bfloat16`，单 shape 集）：`--all` 选出 1876 个算子，耗时 5 小时 55 分，合计 38 GPU 小时。PASS 1822、SKIP 54，10241 个结果行全部 SUCCESS。SKIP 都来自上游：skipif（缺 TransformerEngine 或 vLLM 参考实现、只支持其他厂商或架构、需要多 rank 或多卡启动）或 xfail。每个算子中位 46 秒（不需要重试的 43 秒，重跑过的 79 秒，多数是去掉 dtype 过滤后重跑），90 分位 112 秒，最长 24 分钟（`convolution_double_backward`）。因上游或环境问题失败、或不打印 FlagGems 结果表的算子列在 `ops/dismiss.txt` 里。多 shape 集上每个算子中位约一分钟，record 模式下最长要两小时（`chunk_gdn2`），所以要设 `--op-timeout 7200`。当前算子清单上 `--all` 选出 2200 个算子（FlagGems 1911 个、FlagGems-vllm 289 个）；换用上游版本后重跑筛查以刷新这些数字。
 
 ### 多卡加速 sweep
 
 shape 多时，墙上时间主要花在 autotune sweep 而不是测量上。`PARALLEL_WARMUP_GPUS=N` 让 sweep 在 N 张卡上并行，之后照常在一张卡上串行测量：
 
 ```bash
-PARALLEL_WARMUP_GPUS=8 SHAPE_FILE=shape/DeepSeek-V4-Flash-p32768d1024.yaml bash run_pytest.sh
+PARALLEL_WARMUP_GPUS=8 SHAPE_FILE=shape/all_ops_multi.yaml bash run_pytest.sh
 ```
 
 产物、replay 和结果表都不变。并行的分片会互相干扰，可能改变哪个 config 胜出，这时日志会警告：
@@ -249,8 +249,8 @@ WARNING 1 config key(s) got different winners across shards — parallel interfe
 
 | 变量 | 默认 | 说明 |
 |---|---|---|
-| `OP` | `fused_marlin_moe_w4a16_mxfp4` | 测试函数名去掉 `test_` |
-| `OP_FILE` | `fused_marlin_moe_w4a16_mxfp4` | benchmark 文件名去掉 `test_` 和 `.py` |
+| `OP` | `mm` | 测试函数名去掉 `test_` |
+| `OP_FILE` | `mm` | benchmark 文件名去掉 `test_` 和 `.py` |
 | `FLAGGEMS_DIR` | `$FLAGGEMS_MAIN_DIR`，未设时 `../FlagGems` | 被测算子所在的仓库 |
 | `FLAGGEMS_MAIN_DIR` / `FLAGGEMS_VLLM_DIR` | `../FlagGems` / `../FlagGems-vllm` | 两个仓库的位置，供 `run_batch.py` 与 `gen_inventory.py` 使用 |
 | `SHAPE_FILE` | record：`shape/all_ops_multi.yaml`；replay：`$REPLAY_FROM/shapes.yaml` | shape 集；没有条目的算子用上游默认 shape |
@@ -277,11 +277,9 @@ softmax:
 |---|---|
 | `shape/all_ops_single.yaml` | 每个算子一个精选 shape；`run_batch.py` 的默认 |
 | `shape/all_ops_multi.yaml` | 每个算子多个 shape；`run_pytest.sh` 的默认 |
-| `shape/DeepSeek-V4-Flash-p*d1024.yaml` | 来自 DeepSeek-V4-Flash trace 的 marlin MoE shape（同名 `.txt` 为原始 trace），四种量化方案共用 |
-| `shape/DeepSeek-V4-Flash-sweep.yaml` | 同一 MoE 配置，num_tokens 取 2 的幂 |
 
 - 两个 `all_ops_*` 集都包含上游 `core_shapes.yaml` 的键（单 shape 集每个键只留一个 shape）。`--shape_file` 会整体替换 core_shapes 而不是叠加，缺少 `BlasBenchmark` 这类类名键时，BLAS 族会退到 1 维 shape 而出错。
-- 键是 benchmark 的 op_name，不是测试名，而且两个仓库不总是一致：`test_fused_marlin_moe_w8a16_int8` 在 FlagGems 里是 `fused_marlin_moe_w8a16_int8`，在 FlagGems-vllm 里是 `fused_marlin_moe_w8a16`。`ops/inventory_*.csv` 的 `op_names` 列给出了大多数测试的键；该列为空说明 op_name 在测试里不是字面量，这时看 benchmark 源码，或看一次运行日志里的 `shapes of ...` 行。
+- 键是 benchmark 的 op_name，不是测试名，而且两个仓库不总是一致：`test_flash_attn_varlen_opt_func` 在 FlagGems 里是 `flash_attn_varlen_opt_func`，在 FlagGems-vllm 里是 `flash_attn_varlen_func`。`ops/inventory_*.csv` 的 `op_names` 列给出了大多数测试的键；该列为空说明 op_name 在测试里不是字面量，这时看 benchmark 源码，或看一次运行日志里的 `shapes of ...` 行。
 - 同一个名字在两个仓库里含义不同时，把键限定到仓库：`vllm:<名字>` 只对 FlagGems-vllm 生效，并在那里优先于普通键；`main:<名字>` 对 FlagGems 同理。`fused_recurrent_gated_delta_rule` 在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，所以共用的 shape 集里只有 `vllm:fused_recurrent_gated_delta_rule`，没有普通键。上游不认识限定键：`run_pytest.sh` 会把 shape 集按被测仓库解析（`shape_set.py`）后写成本次运行的 `shapes.yaml`，replay 沿用的也是它。
 - 没有条目的算子跑上游的默认 shape，或者适用于它的类名键的 shape。对写死 shape 的算子来说就是全部 shape（marlin 是 16 个大 MoE shape，从几秒变成几分钟），所以这类算子新增或改名后要在两个集里都补上条目。shape 形式与通用 `Benchmark` 键不同的算子同样需要：`hc_combine` 读的是五元 shape，拿到该键给的二维 shape 就失败。
 - 每次运行都会在日志里写明 shape 的来源（`shapes of <op_name>: 1 of the 1 of key '<键>'`）；当这个来源不可能是 shape 文件的本意时打印 `SHAPE_KEYS_UNUSED`：没有任何键适用于该算子、键写在了测试名而不是 op_name 上，或算子有条目但实际测的是它自己的 shape。回退到类名键不报告，所以在带有 `Benchmark` 键的 `all_ops_*` 集里，写死 shape 又没有条目的算子只体现为日志行 `shapes of <op_name>: its own N (class key 'Benchmark' not used)`。
@@ -337,7 +335,7 @@ runs/softmax_20260716-031752/
 3. 跑一次全量筛查。失败的算子用上游自己的 pytest 复查（`cd $FLAGGEMS_DIR && python -m pytest benchmark/test_<op_file>.py::test_<op> --level core --mode kernel`，不带插件和 shape 文件）：仍然失败的是上游或环境问题，写进 `ops/dismiss.txt` 并注明原因与日期；不再失败的是 shape 集或插件的问题，要在这里修。也定期用 `--ops-file ops/dismiss.txt` 重跑清单里的算子，移出已恢复的。
 4. 把[测试版本](#测试版本)和全量参考更新为本次筛查所用的 commit。
 
-`ops/inventory_*.csv` 每个测试函数一行：`repo`、`op`、`op_file`、`file`、`marked_skip`（无条件 `pytest.mark.skip`）、`collected`（pytest collect 核实结果）和 `op_names`（在测试里找到的 op_name 字面量，名字是计算出来的则为空）。`marked_skip=yes` 或 `collected=no`（如 FlagGems-vllm 中只能在昇腾上导入的算子）的不进 `--all`。
+`ops/inventory_*.csv` 每个测试函数一行：`repo`、`op`、`op_file`、`file`、`marked_skip`（无条件 `pytest.mark.skip`）、`collected`（pytest collect 核实结果）和 `op_names`（在测试里找到的 op_name，包含推导出的 `_backward` 名称与 baseline 模块的 `OP_NAME` 常量；名字由计算得到且无法静态解析时为空）。`marked_skip=yes` 或 `collected=no`（如 FlagGems-vllm 中只能在昇腾上导入的算子）的不进 `--all`。
 
 ## 常见问题
 

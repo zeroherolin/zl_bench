@@ -7,9 +7,11 @@ tensors and ~400 chars per row, ~90% of it identical across rows. This plugin:
 - folds inputs identical across all rows into one legend line above the table,
   so each row's Size Detail keeps only what varies between rows;
 - shapes keep their original torch.Size([...]) spelling (no compaction);
-- colors the table title and Status (SUCCESS green / FAILED red);
-- keeps the literal "SUCCESS"/"FAILED" words and upstream column titles, so
-  run.log greps and __str__-wrapping hooks (vllm column renames) still work.
+- colors the table title and Status (SUCCESS green / FAILED red / SKIPPED
+  yellow) and mirrors upstream's optional columns (vs Base, TFLOPS, GBPS, Time
+  Share);
+- keeps the literal status words and upstream column titles, so run.log greps
+  and __str__-wrapping hooks (vllm column renames) still work.
 
 Color only reaches the live terminal: run_pytest.sh strips ANSI from run.log,
 and _term_style disables color for non-tty stdout unless forced.
@@ -19,7 +21,7 @@ from __future__ import annotations
 
 import sys
 
-from _term_style import BOLD, CYAN, DIM, GREEN, RED, paint, tag
+from _term_style import BOLD, CYAN, DIM, GREEN, RED, YELLOW, paint, tag
 
 
 def _shape_rows(metrics_list) -> list:
@@ -62,6 +64,26 @@ def _num_cell(value, fmt: str, width: int) -> str:
     return f"{s:>{width}}"
 
 
+def _time_share_text(time_share) -> str:
+    """Upstream's Time Share cell: 'pf <pct>%/<calls>x | dc <pct>%/<calls>x'."""
+    if not time_share:
+        return "N/A"
+
+    def phase(key):
+        block = time_share.get(key)
+        if not isinstance(block, dict):
+            return "-", "-"
+        pct = block.get("pct")
+        calls = block.get("calls")
+        pct_s = f"{pct:.2f}%" if isinstance(pct, (int, float)) else "-"
+        calls_s = f"{int(calls)}x" if isinstance(calls, (int, float)) else "-"
+        return pct_s, calls_s
+
+    pf_pct, pf_calls = phase("prefill")
+    dc_pct, dc_calls = phase("decode")
+    return f"pf {pf_pct}/{pf_calls} | dc {dc_pct}/{dc_calls}"
+
+
 def _pretty_str(self) -> str:
     metrics = self.result or []
     title = (
@@ -84,6 +106,7 @@ def _pretty_str(self) -> str:
     # run.log (batch_summary.py) read the first three numbers of a row by position, so
     # the column keeps upstream's place.
     with_base = any(getattr(m, "compared_speedup", None) is not None for m in metrics)
+    with_time_share = any(getattr(m, "time_share", None) is not None for m in metrics)
 
     legend, varying = _factor_static(_shape_rows(metrics))
     legend_line = ""
@@ -117,6 +140,8 @@ def _pretty_str(self) -> str:
     if with_gbps:
         cols.append(("Torch GBPS", 12, ">"))
         cols.append(("Gems GBPS", 12, ">"))
+    if with_time_share:
+        cols.append(("Time Share (prefill/decode)", 30, ">"))
     head_plain = (
         "  ".join(f"{name:{align}{width}}" for name, width, align in cols)
         + "  Size Detail"
@@ -125,8 +150,13 @@ def _pretty_str(self) -> str:
 
     lines = []
     for m, shape_cell in zip(metrics, shape_cells, strict=True):
-        ok = m.error_msg is None
-        cells = [paint(f"{'SUCCESS' if ok else 'FAILED':<8}", GREEN if ok else RED)]
+        if m.error_msg is not None:
+            status, color = "FAILED", RED
+        elif getattr(m, "unsupported_reason", None) is not None:
+            status, color = "SKIPPED", YELLOW
+        else:
+            status, color = "SUCCESS", GREEN
+        cells = [paint(f"{status:<8}", color)]
         cells.append(_num_cell(m.latency_base, ".6f", 19))
         cells.append(_num_cell(m.latency, ".6f", 18))
         cells.append(_num_cell(m.speedup, ".3f", 13))
@@ -137,6 +167,8 @@ def _pretty_str(self) -> str:
         if with_gbps:
             cells.append(_num_cell(m.gbps_base, ".3f", 12))
             cells.append(_num_cell(m.gbps, ".3f", 12))
+        if with_time_share:
+            cells.append(f"{_time_share_text(getattr(m, 'time_share', None)):>30}")
         lines.append("  ".join(cells) + "  " + shape_cell)
 
     return title + legend_line + header + "\n".join(lines) + "\n"

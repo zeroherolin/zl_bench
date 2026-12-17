@@ -39,20 +39,20 @@ zl_bench is a set of pytest plugins and driver scripts for the benchmark suites 
 - **IR for every measurement.** Each run keeps the ttgir it actually used, per shape and with readable names, the ttir and compile options for offline recompilation, and which kernels each result row ran.
 - **Compile-diff gate.** Recompile the recorded ttir with two compiler builds down to cubin and A/B only the result rows whose kernels changed: one to two orders of magnitude faster than a full run.
 - **Statistical A/B.** Both sides run interleaved on one GPU over repeated rounds; each row gets a verdict from a rank test and a sign test over the paired rounds, undecided rows get more rounds, and rows whose binary did not change serve as controls that measure the false-positive rate.
-- **Batch screening.** Run the 1800+ benchmarks of both repos across GPUs, with timeouts, retries, resume and a per-row summary.
+- **Batch screening.** Run the 2200+ benchmarks of both repos across GPUs, with timeouts, retries, resume and a per-row summary.
 - **Authoritative shapes.** One yaml decides the shapes of every op, including benchmarks that hardcode theirs.
 
 How it works: [docs/design.md](docs/design.md).
 
 ## Tested versions
 
-zl_bench patches upstream internals, so it is tied to the upstream versions it was tested with. Everything in this README, including the [reference full run](#batch-runs) and `ops/dismiss.txt`, refers to these commits:
+zl_bench patches upstream internals, so it is tied to the upstream versions it was tested with. The table below lists the commits the plugins, inventory and shape sets were checked against; the [reference full run](#batch-runs) and `ops/dismiss.txt` were last screened at the previous revisions:
 
 | Component | Commit | Date | Source |
 |---|---|---|---|
-| FlagGems | [`a4e2556d5`](https://github.com/flagos-ai/FlagGems/commit/a4e2556d5) | 2026-11-04 | `flagos-ai/FlagGems` master |
-| FlagGems-vllm | [`a579b7c`](https://github.com/flagos-ai/FlagGems-vllm/commit/a579b7c) | 2026-11-10 | `flagos-ai/FlagGems-vllm` main |
-| FlagTree | [`6d7597f66`](https://github.com/flagos-ai/FlagTree/commit/6d7597f66) | 2026-11-10 | `flagos-ai/FlagTree` main |
+| FlagGems | [`7832943bb3`](https://github.com/flagos-ai/FlagGems/commit/7832943bb3) | 2026-12-17 | `flagos-ai/FlagGems` master |
+| FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
+| FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
 Environment: NVIDIA H20 (Hopper, driver 570.158.01), CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2. With other upstream versions, rebuild the inventory and refresh the shape sets first ([Keeping up with upstream](#keeping-up-with-upstream)); each `run.log` records the Triton path and the git revisions of the compiler and the operator repo it ran with.
 
@@ -114,7 +114,7 @@ A benchmark is `$FLAGGEMS_DIR/benchmark/test_<OP_FILE>.py::test_<OP>`: `OP` is t
 OP=softmax OP_FILE=softmax bash run_pytest.sh                            # FlagGems
 FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
   OP_FILE=fused_marlin_moe_w4a16_mxfp4 bash run_pytest.sh                # FlagGems-vllm
-SHAPE_FILE=shape/DeepSeek-V4-Flash-p32768d1024.yaml bash run_pytest.sh   # another shape set
+SHAPE_FILE=shape/all_ops_single.yaml bash run_pytest.sh                  # another shape set
 ```
 
 Both repos have ops with the same name but different implementations; `FLAGGEMS_DIR` decides which one runs. Measurement is always one process on one GPU, which is what makes timings comparable; pick the GPU with `CUDA_VISIBLE_DEVICES`. The top of `run.log` records the triton path, the git revisions of the compiler and of the operator repo (`-dirty` when tracked files are modified) and the `FLAGTREE_*`/`TRITON_*`/`MLIR_*` variables, so the two sides of an A/B can be reconciled.
@@ -223,14 +223,14 @@ python run_batch.py --ops-file my_ops.txt --env FLAGTREE_XXX=1
 - Before an op starts, its GPU must be idle: no process in `nvidia-smi`, and under 1 GiB in use (processes of other containers are not listed). A neighbour on the same GPU skews both timing and tuning, so the batch waits (`--busy-gpu wait`, the default; `warn` measures anyway and notes `gpu_busy`). GPU numbers follow `nvidia-smi` (`CUDA_DEVICE_ORDER=PCI_BUS_ID`).
 - Batch numbers are a screen: GPUs running side by side couple through power and thermals. Confirm suspects with a [repeated-measures A/B](#repeated-measures-ab).
 
-**Reference full run** ([tested versions](#tested-versions), 7×H20, `--dtypes bfloat16`, single-shape set): `--all` selects 1876 ops and takes 5 h 55 min, 38 GPU-hours in all. PASS 1822, SKIP 54, and all 10241 result rows are SUCCESS. Every SKIP is upstream's: a skipif (a missing TransformerEngine or vLLM reference, another vendor or architecture, a launch that needs several ranks or GPUs) or an xfail. An op takes 46 s at the median (43 s without a retry, 79 s when it is rerun, mostly without the dtype filter), 112 s at the 90th percentile and up to 24 minutes (`convolution_double_backward`). The ops that fail for upstream or environment reasons, or print no FlagGems result table, are listed in `ops/dismiss.txt`. On the multi-shape set an op takes about a minute at the median and up to two hours in record mode (`chunk_gdn2`), so give it `--op-timeout 7200`.
+**Reference full run** (previous screen, 7×H20, `--dtypes bfloat16`, single-shape set): `--all` selected 1876 ops and took 5 h 55 min, 38 GPU-hours in all. PASS 1822, SKIP 54, and all 10241 result rows were SUCCESS. Every SKIP is upstream's: a skipif (a missing TransformerEngine or vLLM reference, another vendor or architecture, a launch that needs several ranks or GPUs) or an xfail. An op takes 46 s at the median (43 s without a retry, 79 s when it is rerun, mostly without the dtype filter), 112 s at the 90th percentile and up to 24 minutes (`convolution_double_backward`). The ops that fail for upstream or environment reasons, or print no FlagGems result table, are listed in `ops/dismiss.txt`. On the multi-shape set an op takes about a minute at the median and up to two hours in record mode (`chunk_gdn2`), so give it `--op-timeout 7200`. On the current inventory `--all` selects 2200 ops (1911 FlagGems, 289 FlagGems-vllm); rerun the screen after an upstream update to refresh these numbers.
 
 ### Faster sweeps on multiple GPUs
 
 With many shapes, most of the wall time goes to the autotune sweep rather than the measurement. `PARALLEL_WARMUP_GPUS=N` runs the sweep on N GPUs and then measures serially on one GPU as usual:
 
 ```bash
-PARALLEL_WARMUP_GPUS=8 SHAPE_FILE=shape/DeepSeek-V4-Flash-p32768d1024.yaml bash run_pytest.sh
+PARALLEL_WARMUP_GPUS=8 SHAPE_FILE=shape/all_ops_multi.yaml bash run_pytest.sh
 ```
 
 Outputs, replay and the result table are unchanged. Shards running side by side disturb each other, which can change which config wins; the log then warns:
@@ -249,8 +249,8 @@ With no conflicts the configs can be trusted; with many, rerun without `PARALLEL
 
 | Variable | Default | Description |
 |---|---|---|
-| `OP` | `fused_marlin_moe_w4a16_mxfp4` | test function name without `test_` |
-| `OP_FILE` | `fused_marlin_moe_w4a16_mxfp4` | benchmark file name without `test_` and `.py` |
+| `OP` | `mm` | test function name without `test_` |
+| `OP_FILE` | `mm` | benchmark file name without `test_` and `.py` |
 | `FLAGGEMS_DIR` | `$FLAGGEMS_MAIN_DIR`, else `../FlagGems` | repo of the op under test |
 | `FLAGGEMS_MAIN_DIR` / `FLAGGEMS_VLLM_DIR` | `../FlagGems` / `../FlagGems-vllm` | the two checkouts, as used by `run_batch.py` and `gen_inventory.py` |
 | `SHAPE_FILE` | record: `shape/all_ops_multi.yaml`; replay: `$REPLAY_FROM/shapes.yaml` | shape set; ops without an entry use upstream's default shapes |
@@ -277,11 +277,9 @@ softmax:
 |---|---|
 | `shape/all_ops_single.yaml` | one curated shape per op; default of `run_batch.py` |
 | `shape/all_ops_multi.yaml` | several shapes per op; default of `run_pytest.sh` |
-| `shape/DeepSeek-V4-Flash-p*d1024.yaml` | marlin MoE shapes from DeepSeek-V4-Flash traces (raw trace in the `.txt` of the same name), shared by the four quantization schemes |
-| `shape/DeepSeek-V4-Flash-sweep.yaml` | the same MoE config with num_tokens over powers of two |
 
 - Both `all_ops_*` sets include the keys of upstream's `core_shapes.yaml` (the single set keeps one shape of each). `--shape_file` replaces core_shapes rather than extending it, and without class-name keys such as `BlasBenchmark` the BLAS family would fall back to 1-D shapes and fail.
-- The key is the benchmark's op_name, not the name of the test, and the two repos do not always agree on it: `test_fused_marlin_moe_w8a16_int8` is `fused_marlin_moe_w8a16_int8` in FlagGems and `fused_marlin_moe_w8a16` in FlagGems-vllm. The `op_names` column of `ops/inventory_*.csv` has the key of most tests; where it is empty the op_name is not a literal in the test, so read the benchmark, or the `shapes of ...` line of a run.
+- The key is the benchmark's op_name, not the name of the test, and the two repos do not always agree on it: `test_flash_attn_varlen_opt_func` is `flash_attn_varlen_opt_func` in FlagGems and `flash_attn_varlen_func` in FlagGems-vllm. The `op_names` column of `ops/inventory_*.csv` has the key of most tests; where it is empty the op_name is not a literal in the test, so read the benchmark, or the `shapes of ...` line of a run.
 - Where one name means two things, scope the key to a repo: `vllm:<name>` applies to FlagGems-vllm only and beats the plain key there, `main:<name>` likewise for FlagGems. `fused_recurrent_gated_delta_rule` takes a sequence length in FlagGems and a case name in FlagGems-vllm, so the shared sets carry `vllm:fused_recurrent_gated_delta_rule` and no plain key. Upstream knows nothing of scopes: `run_pytest.sh` resolves the set for the repo under test (`shape_set.py`) into the run's `shapes.yaml`, which is also what a replay reuses.
 - Ops without an entry run upstream's default shapes, or those of a class-name key that applies to them. For ops that hardcode their shapes that means all of them (16 large MoE shapes for marlin, minutes instead of seconds), so give new or renamed ops of that kind an entry in both sets. An op whose shapes are not what the generic `Benchmark` key holds needs one too: `hc_combine` reads five-element shapes and fails on the two-dimensional one that key hands it.
 - Every run logs where its shapes came from (`shapes of <op_name>: 1 of the 1 of key '<key>'`), and prints `SHAPE_KEYS_UNUSED` when that cannot be what the shape file meant: no key applies to the op at all, the key sits on the test's name instead of the op_name, or the benchmark has an entry but measures shapes of its own. Falling back to a class-name key is not reported, so in the `all_ops_*` sets, which carry a `Benchmark` key, an op that hardcodes its shapes and has no entry shows only as the log line `shapes of <op_name>: its own N (class key 'Benchmark' not used)`.
@@ -337,7 +335,7 @@ runs/softmax_20260716-031752/
 3. Run a full screen. Rerun what fails with upstream's own pytest (`cd $FLAGGEMS_DIR && python -m pytest benchmark/test_<op_file>.py::test_<op> --level core --mode kernel`, no plugin and no shape file): a failure that is still there is upstream's or the environment's and goes into `ops/dismiss.txt` with the reason and date; one that is gone is the shape set's or a plugin's and is to be fixed here. Now and then rerun the dismissed ops with `--ops-file ops/dismiss.txt` and remove those that pass again.
 4. Update [Tested versions](#tested-versions) and the reference full run to the commits you screened.
 
-`ops/inventory_*.csv` has one row per test function: `repo`, `op`, `op_file`, `file`, `marked_skip` (unconditional `pytest.mark.skip`), `collected` (pytest collect check) and `op_names` (the op_name literals found in the test, empty where the name is computed). Ops with `marked_skip=yes` or `collected=no` (e.g. FlagGems-vllm ops importable only on Ascend) are not part of `--all`.
+`ops/inventory_*.csv` has one row per test function: `repo`, `op`, `op_file`, `file`, `marked_skip` (unconditional `pytest.mark.skip`), `collected` (pytest collect check) and `op_names` (the op_names found in the test, including derived `_backward` names and baseline module `OP_NAME` constants; empty where the name is computed). Ops with `marked_skip=yes` or `collected=no` (e.g. FlagGems-vllm ops importable only on Ascend) are not part of `--all`.
 
 ## FAQ
 

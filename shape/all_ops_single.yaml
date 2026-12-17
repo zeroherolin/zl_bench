@@ -5,6 +5,7 @@
 # FlagGems-vllm) and beats the plain key there; see shape_set.py.
 # Keys other than the curated ones come from upstream core_shapes.yaml (one shape kept).
 AttentionBenchmark:
+AttentionBenchmark:
   shapes:
   - [4, 32, 2048, 128]
 Benchmark:
@@ -103,6 +104,17 @@ IntMMBenchmark:
 KronBenchmark:
   shapes:
   - [128, 128]
+LayerNormBackwardLargeMBenchmark:
+  shape_desc: input_shape, normalized_shape
+  shapes:
+  - - [32768, 128]
+    - [128]
+LayernormBenchmark:
+  shape_desc: input_shape, normalized_shape, eps
+  shapes:
+  - - [1, 40999]
+    - [40999]
+    - 1e-05
 MoeAlignBlockSizeBenchmark:
   shapes:
   - [32, 16]
@@ -116,6 +128,14 @@ NormBenchmark:
 PerTokenGroupQuantFp8Benchmark:
   shapes:
   - [83, 512, 64]
+QuantLightningIndexerBenchmark:
+  shape_desc: tokens, heads, dimension, pages, block, columns, topk
+  shapes:
+  - [4, 3, 33, 6, 8, 3, 7]
+QuantLightningIndexerVllmAscendBenchmark:
+  shape_desc: (tokens), heads=64, head_dim=128, TopK=32
+  shapes:
+  - [16]
 RWKVBenchmark:
   shapes:
   - [1024]
@@ -153,6 +173,10 @@ UpsampleBenchmark:
   shape_desc: N, C, H, W
   shapes:
   - [2, 3, 1024, 1024]
+W8A8BlockMatmulBenchmark:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 4096, 7168]
 _ctc_loss:
   shape_desc: T, N, C, S
   shapes:
@@ -205,10 +229,18 @@ add_rms_norm:
   shape_desc: M, N
   shapes:
   - [64, 64]
+addbmm_backward:
+  shape_desc: B, M, N, K
+  shapes:
+  - [8, 65, 127, 1025]
 addcdiv:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+addcdiv_backward:
+  shape_desc: N
+  shapes:
+  - [16777216]
 addcdiv_out:
   shape_desc: M, N
   shapes:
@@ -217,6 +249,10 @@ addcmul:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+addcmul_backward:
+  shape_desc: N
+  shapes:
+  - [16777216]
 addcmul_out:
   shape_desc: M, N
   shapes:
@@ -249,10 +285,22 @@ addmv:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+addmv_backward:
+  shape_desc: M, N
+  shapes:
+  - [256, 192]
 addr:
   shape_desc: B, M, N, K
   shapes:
   - [16, 1024, 1024, 1024]
+addr_backward:
+  shape_desc: M, N
+  shapes:
+  - [256, 192]
+alias_backward:
+  shape_desc: N
+  shapes:
+  - [64, 64]
 alias_copy:
   shape_desc: (B), M, N
   shapes:
@@ -277,14 +325,30 @@ amax:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+amax_backward:
+  shape_desc: M, N
+  shapes:
+  - [256, 512]
+amin_backward:
+  shape_desc: M, N
+  shapes:
+  - [256, 512]
 aminmax:
   shape_desc: M, N
   shapes:
   - [1048576]
+aminmax_backward:
+  shape_desc: M, N
+  shapes:
+  - [256, 512]
 angle:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+angle_backward:
+  shape_desc: M, N
+  shapes:
+  - [64, 64]
 any:
   shape_desc: M, N
   shapes:
@@ -297,6 +361,11 @@ any_dims:
   shape_desc: M, N
   shapes:
   - [1024, 1024]
+apply_grammar_bitmask:
+  shape_desc: logits, grammar_req_indices, cu_num_logits, grammar_bitmask, mask_stride,
+    logits_indices, bitmask
+  shapes:
+  - [small_json_batch8]
 apply_repetition_penalties:
   shape_desc: M, N
   shapes:
@@ -359,6 +428,14 @@ as_strided_copy_out:
     - [64, 64]
     - [64, 1]
     - 0
+as_strided_scatter_backward:
+  shape_desc: STORAGE_SIZE, ROWS, COLS, ROW_STRIDE, COL_STRIDE, OFFSET
+  shapes:
+  - [65536, 128, 128, 384, 2, 5]
+asin_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [65536]
 asinh:
   shape_desc: (B), M, N
   shapes:
@@ -379,6 +456,10 @@ atan2:
   shape_desc: M, N
   shapes:
   - [64, 64]
+atan2_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
 atan2_out:
   shape_desc: M, N
   shapes:
@@ -387,10 +468,22 @@ atan_:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+atan_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
 atanh:
   shape_desc: (B), M, N
   shapes:
   - [64, 64]
+atanh_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
+atanh_backward_:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
 avg_pool2d:
   shape_desc: N, C, H, W
   shapes:
@@ -407,6 +500,10 @@ baddbmm:
   shape_desc: B, M, N, K
   shapes:
   - [16, 1024, 1024, 1024]
+baddbmm_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [4, 128, 256, 128]
 batch_norm:
   shape_desc: N, C, *
   shapes:
@@ -423,6 +520,10 @@ bernoulli_:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+binary_cross_entropy_with_logits_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
 bincount:
   shape_desc: M, N
   shapes:
@@ -487,10 +588,18 @@ bitwise_right_shift:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+block_diag_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [256, 128]
 bmm:
   shape_desc: B, M, N, K
   shapes:
   - [16, 1024, 1024, 1024]
+bmm_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [4, 128, 256, 128]
 bmm_out:
   shape_desc: B, M, N, K
   shapes:
@@ -499,6 +608,23 @@ bmm_w8a8:
   shape_desc: B, M, N, K
   shapes:
   - [2, 33, 65, 129]
+bmm_w8a8_fp8:
+  shape_desc: B, M, N, K
+  shapes:
+  - [2, 128, 128, 256]
+build_flashinfer_mixed_sparse_indices:
+  shape_desc: case
+  shapes:
+  - [c4_decode1]
+cast_sigmoid:
+  shape_desc: 'small: [1], [1,256]; medium: [128,256], [4096,256]; large: [1048576],
+    [4096,4096]'
+  shapes:
+  - [128, 256]
+cat_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 64]
 cat_out:
   shape_desc: M, N
   shapes:
@@ -523,6 +649,10 @@ ceil_:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+ceil_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
 ceil_out:
   shape_desc: (B), M, N
   shapes:
@@ -535,6 +665,18 @@ celu_:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+celu_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
+celu_backward_:
+  shape_desc: backward input shape
+  shapes:
+  - [1024, 1024]
+channel_shuffle_backward:
+  shape_desc: backward input shape
+  shapes:
+  - [16, 64, 64, 64]
 chunk_gated_delta_rule_fwd:
   shape_desc: B, T, H, K, V
   shapes:
@@ -542,6 +684,22 @@ chunk_gated_delta_rule_fwd:
 chunk_gdn2:
   shapes:
   - [1, 2048, 8, 64, 64]
+chunk_kda:
+  shape_desc: B, T, H, K, V
+  shapes:
+  - [1, 4096, 8, 64, 64]
+chunk_kda_fwd_intra_token_parallel:
+  shape_desc: B, H, sequence_lengths... (packed when multiple)
+  shapes:
+  - [1, 32, 1024, 1024, 1024, 1024, 1024, 1024, 1024, 1024]
+chunk_kda_scaled_dot_kkt_fwd:
+  shape_desc: B, T, H, K, BT, optional packed sequence lengths
+  shapes:
+  - [1, 513, 4, 128, 64, 17, 0, 64, 432]
+chunk_kda_with_fused_gate:
+  shape_desc: B, T, H, K, V, optional packed sequence lengths
+  shapes:
+  - [1, 512, 8, 128, 128, 129, 127, 256]
 clamp:
   shape_desc: M, N
   shapes:
@@ -677,6 +835,14 @@ conv_transpose2d:
   shape_desc: N, C_in, H, W, C_out, K_h, K_w, stride, padding, groups
   shapes:
   - [16, 32, 32, 32, 64, 3, 3, 2, 1, 1]
+cooperative_topk:
+  shape_desc: rows, width, k
+  shapes:
+  - [16, 16383, 1024]
+cooperative_topk_vllm:
+  shape_desc: rows, width, k
+  shapes:
+  - [16, 16383, 1024]
 copy:
   shape_desc: M, N
   shapes:
@@ -778,6 +944,10 @@ cutlass_scaled_mm:
   shape_desc: M, N, K
   shapes:
   - [16, 24576, 4096]
+deep_gemm_fp8_o_proj:
+  shape_desc: tokens, n_groups, group_dim, o_lora_rank
+  shapes:
+  - [128, 8, 4096, 1024]
 dequantize_and_gather_k_cache:
   shape_desc: M, N
   shapes:
@@ -826,6 +996,10 @@ dropout:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+dsv41_o_proj:
+  shape_desc: num_tokens, n_groups, heads_per_group, o_lora_rank
+  shapes:
+  - [64, 8, 8, 1024]
 dswiglu:
   shape_desc: M, N
   shapes:
@@ -870,6 +1044,14 @@ embedding_spmdm:
   shape_desc: V, D, B, S
   shapes:
   - [4096, 64, 128, 32]
+embedding_spmdm_grad:
+  shape_desc: V, D, B, S
+  shapes:
+  - [4096, 64, 128, 32]
+embedding_spmdm_grad_weighted:
+  shape_desc: V, D, B, S
+  shapes:
+  - [4096, 64, 128, 32]
 embedding_spmdm_weighted:
   shape_desc: V, D, B, S
   shapes:
@@ -888,6 +1070,9 @@ erf:
   - [4096, 4096]
 erf_:
   shape_desc: (B), M, N
+  shapes:
+  - [4096, 4096]
+erfinv_backward:
   shapes:
   - [4096, 4096]
 exp:
@@ -974,14 +1159,26 @@ fill_tensor_out:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+flash_attn_varlen_func_w8a8:
+  shape_desc: Q heads, KV heads, head size, groups of [request count, Q length, KV
+    length]
+  shapes:
+  - - 16
+    - 2
+    - 256
+    - - [512, 1, 32]
 flash_mla:
   shape_desc: M, N
   shapes:
   - [1024]
 flash_mla_sparse_fwd:
-  shape_desc: s_q, s_kv, topk, h_q, d_qk
+  shape_desc: SQ, HQ, DQK, SKV, HKV, TOPK, DV
   shapes:
-  - [4096, 8192, 2048, 128, 576]
+  - [4096, 128, 576, 8192, 1, 2048, 512]
+flash_mla_sparse_fwd_w8a8:
+  shape_desc: SQ, HQ, DQK, SKV, HKV, TOPK, DV, sink, topk_length, seed
+  shapes:
+  - [4112, 64, 512, 1114624, 1, 640, 512, false, false, 2]
 flash_mla_with_kvcache_w8a8:
   shape_desc: batch, queries, length, heads, varlen
   shapes:
@@ -1046,10 +1243,6 @@ fp8_einsum:
   shape_desc: M, N
   shapes:
   - [128, 16, 7168, 1024]
-fp8_paged_mqa_logits_gems_vs_deepgemm:
-  shape_desc: batch_size, next_n, heads, head_dim, avg_kv
-  shapes:
-  - [1, 1, 16, 64, 1024]
 frobenius_norm:
   shape_desc: M, N
   shapes:
@@ -1074,6 +1267,10 @@ fused_allreduce_rms_norm:
   shape_desc: M, H
   shapes:
   - [138, 6144]
+fused_deepseek_v4_kv_rope_insert:
+  shape_desc: num_tokens, num_tokens_insert, cache_block_size
+  shapes:
+  - [4, 4, 32]
 fused_deepseek_v4_qnorm_rope_kv_rope_quant_insert:
   shape_desc: num_tokens, num_heads, num_tokens_insert, block_size, max_pos, eps
   shapes:
@@ -1082,6 +1279,10 @@ fused_experts_impl:
   shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
+fused_indexer_k_norm:
+  shape_desc: M, D, row_gap
+  shapes:
+  - [128, 128, 0]
 fused_indexer_weight_scale:
   shape_desc: tokens, heads
   shapes:
@@ -1094,22 +1295,14 @@ fused_marlin_moe_w4a16:
   shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
-fused_marlin_moe_w4a16_int4:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
-  shapes:
-  - [1, 8, 4096, 14336, 2]
-fused_marlin_moe_w4a16_mxfp4:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
-  shapes:
-  - [1, 8, 4096, 14336, 2]
 fused_marlin_moe_w8a16:
   shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
-fused_marlin_moe_w8a16_int8:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
+fused_mla_kv_concat:
+  shape_desc: tokens, num_q_heads, num_blocks, is_neox, kv_cache_is_fp8
   shapes:
-  - [1, 8, 4096, 14336, 2]
+  - [11, 128, 64, 1, 0]
 fused_moe:
   shape_desc: M, N
   shapes:
@@ -1118,14 +1311,55 @@ fused_moe_int8_w8a16_gems_vs_bf16_deq:
   shape_desc: M, N
   shapes:
   - [1, 8, 4096, 14336, 2]
+fused_norm_rope:
+  shape_desc: num_tokens, q_lora, kv_lora, rope_dim, index_head_dim
+  shapes:
+  - [17, 1536, 512, 64, 128]
+fused_q:
+  shape_desc: N, H, NoPE, RoPE, index_heads, index_head_dim
+  shapes:
+  - [24, 16, 512, 64, 32, 128]
+fused_q_cutedsl:
+  shape_desc: tokens, num_q_heads, num_idx_heads, idx_rope_dim, has_indexer, quantize_mqa,
+    index_rope_interleave
+  shapes:
+  - [512, 16, 16, 128, 1, 1, 1]
 fused_q_kv_rmsnorm:
   shape_desc: M, N
   shapes:
   - [1, 1536, 512]
+fused_qk_norm_rope:
+  shape_desc: tokens, packed_qkv_width = (num_heads_q + 2*num_heads_k) * head_dim
+  shapes:
+  - [4, 3072]
+fused_qk_rmsnorm_rope_gate:
+  shape_desc: tokens, num_q_heads, num_kv_heads, head_dim, rotary_dim
+  shapes:
+  - [37, 24, 4, 256, 64]
+fused_recurrent_gated_delta_rule:
+  shape_desc: case (baseline.PERF_CASES)
+  shapes:
+  - [decode64]
 fused_recurrent_gated_delta_rule_packed_decode:
   shape_desc: B, H, HV, K, V
   shapes:
   - [16, 8, 16, 128, 128]
+fused_recurrent_kda_fwd:
+  shape_desc: case
+  shapes:
+  - [kimik3_tp8_mtp3_bs16_fp32state]
+fused_recurrent_kda_packed_decode:
+  shape_desc: case
+  shapes:
+  - [kimik3_tp8_decode32_fp32state]
+fused_save_compress_norm:
+  shape_desc: num_tokens, num_reqs, block_nums, compress_ratio
+  shapes:
+  - [8, 8, 16, 1]
+fused_sigmoid_gating_delta_rule_update:
+  shape_desc: case
+  shapes:
+  - [qwen35_397b_tp8_mtp2_bs32]
 gate_sigmoid_mul:
   shape_desc: tokens, width, gate_layout
   shapes:
@@ -1209,11 +1443,19 @@ group_norm:
   shape_desc: N, C, *
   shapes:
   - [20, 6, 65536]
+grouped_gemm_w8a8:
+  shape_desc: M,N,K,E
+  shapes:
+  - [8, 256, 6144, 256]
 grouped_gemma_rmsnorm:
   shape_desc: N, DIM, num_groups
   shapes:
   - [128, 10240, 4]
 grouped_mm:
+  shape_desc: Groups, N, K
+  shapes:
+  - [64, 2048, 128]
+grouped_mm_backward:
   shape_desc: Groups, N, K
   shapes:
   - [64, 2048, 128]
@@ -1253,10 +1495,26 @@ hc_combine:
   shape_desc: N, HC, D, layout, injection (none/same/fp32)
   shapes:
   - [16, 4, 4096, dense, none]
+hc_combine_norm:
+  shape_desc: N, HC, H, has_logits; vLLM 0.32 upstream + synthetic coverage (BF16)
+  shapes:
+  - [32, 4, 2048, 1]
+hc_expand:
+  shape_desc: num_tokens, hidden_size, hc_mult
+  shapes:
+  - [16, 5120, 4]
+hc_gate_mix:
+  shape_desc: N, HC, H; upstream + synthetic decode/prefill (BF16)
+  shapes:
+  - [32, 4, 2048]
 hc_head_fused_kernel:
   shape_desc: N, hidden_size
   shapes:
   - [4096, 4096, 4]
+hc_silu:
+  shape_desc: N, HC, DIM; vLLM 0.32 fused-reference + synthetic coverage (BF16)
+  shapes:
+  - [32, 4, 320]
 hc_split_sinkhorn_forward:
   shape_desc: batch, seqlen
   shapes:
@@ -1462,6 +1720,10 @@ linalg_qr_out:
   shape_desc: (*B), M, N
   shapes:
   - [256, 256]
+linear:
+  shape_desc: B, M, N, K
+  shapes:
+  - [16, 1024, 1024, 1024]
 linspace:
   shape_desc: M, N
   shapes:
@@ -1502,7 +1764,7 @@ log_softmax_backward_data:
   shape_desc: M, N
   shapes:
   - [1024, 65536]
-log_softmax_backward_data_out:
+log_softmax_backward_out:
   shape_desc: M, N
   shapes:
   - [1024, 65536]
@@ -1558,6 +1820,8 @@ logsumexp:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+lora_expand: {shape_desc: LoRA expand workload key from baseline.lora_expand}
+lora_shrink: {shape_desc: 'tokens, hidden, rank, slices, adapter slots'}
 lt:
   shape_desc: M, N
   shapes:
@@ -1566,6 +1830,10 @@ lt_scalar:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+mamba_mixer2:
+  shape_desc: native vLLM test binding or supplemental large-parameter sweep ID
+  shapes:
+  - [ssu_b3_h32_p64_n16_g1_bfloat16]
 margin_ranking_loss:
   shape_desc: M, N
   shapes:
@@ -1598,6 +1866,10 @@ masked_select:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+matmul_persistent:
+  shape_desc: a.ndim, *a.shape, b.ndim, *b.shape
+  shapes:
+  - [3, 4, 32, 64, 2, 64, 16]
 max:
   shape_desc: M, N
   shapes:
@@ -1648,6 +1920,15 @@ median_out:
   shape_desc: input shape
   shapes:
   - [65]
+mega_gate:
+  shape_desc: profile, tokens, hidden, experts, topk, scoring, groups, top_groups,
+    scale
+  shapes:
+  - [v4-flash, 4, 4096, 256, 6, sqrtsoftplus, 1, 1, 1.5]
+megapreattention:
+  shape_desc: global tokens, TP, hidden, Q heads, KV heads, head_dim, rotary_dim
+  shapes:
+  - [16384, 2, 2048, 16, 2, 256, 64]
 mhc_bwd:
   shape_desc: seqlen, n_stream
   shapes:
@@ -1660,6 +1941,10 @@ mhc_pre:
   shape_desc: N, hidden_size
   shapes:
   - [8192, 2560]
+mhc_shifted_post_pre:
+  shape_desc: N, H
+  shapes:
+  - [512, 1280]
 min:
   shape_desc: M, N
   shapes:
@@ -1696,10 +1981,17 @@ moe_load_balance_loss_mask:
   shape_desc: T, N_e, K
   shapes:
   - [4096, 16, 2]
+moe_permute:
+  shapes:
+  - [decode128_ep]
 moe_sum:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+moe_unpermute:
+  shape_desc: tokens, hidden, topk, EP size
+  shapes:
+  - [1024, 4096, 1, 1]
 mse_loss:
   shape_desc: M, N
   shapes:
@@ -1712,7 +2004,19 @@ mul_:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+mul_backward:
+  shape_desc: M
+  shapes:
+  - [2048]
+multilabel_margin_loss_backward:
+  shape_desc: N, C
+  shapes:
+  - [16, 512]
 multilabel_margin_loss_forward:
+  shape_desc: N, C
+  shapes:
+  - [16, 512]
+multilabel_margin_loss_forward_backward:
   shape_desc: N, C
   shapes:
   - [16, 512]
@@ -1724,6 +2028,10 @@ mv:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+mv_backward:
+  shape_desc: N, K
+  shapes:
+  - [64, 2048]
 nan_to_num:
   shape_desc: M, N
   shapes:
@@ -1732,6 +2040,10 @@ nanmedian:
   shape_desc: N or M, N
   shapes:
   - [1024, 1024]
+nanmedian_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [256, 1024]
 nanmedian_dim:
   shape_desc: M, N
   shapes:
@@ -1744,10 +2056,26 @@ nanmedian_out:
   shape_desc: N or M, N
   shapes:
   - [1024, 1024]
+nansum_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [256, 1024]
+narrow_copy_backward:
+  shape_desc: Frozen backward30 narrow input shape
+  shapes:
+  - [1024, 1024]
+native_batch_norm_backward:
+  shape_desc: Frozen backward30 native_norm input shape
+  shapes:
+  - [16, 64, 32, 32]
 native_dropout_backward:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+native_group_norm_backward:
+  shape_desc: Frozen backward30 native_norm input shape
+  shapes:
+  - [16, 64, 32, 32]
 ne:
   shape_desc: M, N
   shapes:
@@ -1764,6 +2092,10 @@ neg_:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+neg_backward:
+  shape_desc: Frozen backward30 pointwise input shape
+  shapes:
+  - [1024, 1024]
 new_full:
   shape_desc: M, N
   shapes:
@@ -1784,6 +2116,10 @@ nll_loss_forward:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+nll_loss_forward_backward:
+  shape_desc: Frozen backward30 nll input shape
+  shapes:
+  - [512, 1024]
 nll_loss_nd_backward:
   shape_desc: N, C, d1, d2, ...
   shapes:
@@ -1800,6 +2136,10 @@ nonzero_numpy:
   shape_desc: M, N
   shapes:
   - [1024, 1024]
+norm_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [256, 1024]
 normal_float_float_:
   shape_desc: M, N
   shapes:
@@ -1856,14 +2196,26 @@ pixel_unshuffle:
   shapes:
   - - [4, 16, 64, 48]
     - 4
+ple_gate:
+  shape_desc: tokens,branches,hidden
+  shapes:
+  - [512, 4, 2560]
 poisson:
   shape_desc: M, N
+  shapes:
+  - [1024, 1024]
+poisson_backward:
+  shape_desc: Frozen backward30 pointwise input shape
   shapes:
   - [1024, 1024]
 polar:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+polygamma_backward:
+  shape_desc: Frozen backward30 pointwise input shape
+  shapes:
+  - [1024, 1024]
 pow_tensor_tensor:
   shape_desc: M, N
   shapes:
@@ -1880,10 +2232,27 @@ prod:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+prod_backward:
+  shape_desc: Frozen backward30 reduction input shape
+  shapes:
+  - [256, 1024]
+qsa_compress_groups_with_ratio:
+  shape_desc: rows, requests
+  shapes:
+  - [16384, 6]
+qsa_sparse_paged_attention:
+  shape_desc: T, Hq, Hkv, page_size, prefill_config, requests, fp8, pages_per_req,
+    pool_blocks
+  shapes:
+  - [32, 6, 1, 784, false, 32, true, 88, 2712]
 quantile:
   shape_desc: M, N
   shapes:
   - [1048576]
+quantize_and_insert_k_cache:
+  shape_desc: num_tokens, block_size, random_slots; every seventh slot invalid
+  shapes:
+  - [17, 64, false]
 rad2deg:
   shape_desc: (B), M, N
   shapes:
@@ -1928,6 +2297,10 @@ reciprocal_:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+recompute_w_u_fwd:
+  shape_desc: B, T, H, K, V, BT, seq_lens... (seq_lens omitted for single sequence)
+  shapes:
+  - [1, 4096, 32, 128, 128, 64, 1024, 1024, 1024, 1024]
 reflection_pad1d:
   shape_desc: M, N
   shapes:
@@ -2081,6 +2454,10 @@ rsub_tensor:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+run_kda_projection_overlap:
+  shape_desc: TP8 local decode token count (BF16, hidden size 7168)
+  shapes:
+  - [3]
 rwkv_ka_fusion:
   shape_desc: M, N
   shapes:
@@ -2181,6 +2558,10 @@ select_scatter:
   shape_desc: M, N
   shapes:
   - [1024, 65536]
+select_scatter_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [64, 64]
 selu:
   shape_desc: (B), M, N
   shapes:
@@ -2205,6 +2586,10 @@ sigmoid_backward:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+sign_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
 signbit:
   shape_desc: (B), M, N
   shapes:
@@ -2237,6 +2622,10 @@ silu_backward:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+silu_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
 sin:
   shape_desc: (B), M, N
   shapes:
@@ -2265,6 +2654,10 @@ slice_scatter:
   shape_desc: M, N
   shapes:
   - [1024, 65536]
+slice_scatter_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [64, 64]
 smooth_l1_loss:
   shape_desc: (B), M, N
   shapes:
@@ -2299,10 +2692,26 @@ softplus:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+softplus_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
+softplus_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
 softshrink:
   shape_desc: (B), M, N
   shapes:
   - [4096, 4096]
+softshrink_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
+softshrink_backward_out:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [1048576]
 softshrink_out:
   shape_desc: (B), M, N
   shapes:
@@ -2311,10 +2720,18 @@ sort:
   shape_desc: M, N
   shapes:
   - [1024, 1024]
+sort_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [64, 64]
 sort_stable:
   shape_desc: M, N
   shapes:
   - [1024, 1024]
+sparse_addmm:
+  shape_desc: B, M, N, K
+  shapes:
+  - [16, 2048, 2048, 2048]
 sparse_attention:
   shape_desc: B, M, KV_LEN, TOPK, H, D
   shapes:
@@ -2323,7 +2740,15 @@ sparse_flash_attention:
   shape_desc: batch, capacity_per_request, valid_kv_length; H=128, D=512+64, topk=2048
   shapes:
   - [8, 48000, 2560]
+sparse_mm:
+  shape_desc: B, M, N, K
+  shapes:
+  - [16, 2048, 2048, 2048]
 sparse_mm_reduce_impl:
+  shape_desc: B, M, N, K
+  shapes:
+  - [16, 2048, 2048, 2048]
+sparse_mm_reduce_impl_backward:
   shape_desc: B, M, N, K
   shapes:
   - [16, 2048, 2048, 2048]
@@ -2335,6 +2760,10 @@ sparse_sampled_addmm_out:
   shape_desc: B, M, N, K
   shapes:
   - [8, 512, 512, 512]
+sparse_sum:
+  shape_desc: M, N
+  shapes:
+  - [2048, 2048]
 special_i0e:
   shape_desc: (B), M, N
   shapes:
@@ -2455,6 +2884,10 @@ tile:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+to_copy_backward:
+  shape_desc: M, N, K
+  shapes:
+  - [65536]
 top_k_per_row_decode:
   shape_desc: vocab_size, top_k
   shapes:
@@ -2503,6 +2936,10 @@ tril_out_transposed:
   shape_desc: (B), M, N
   shapes:
   - [512, 32, 32]
+trilinear_backward:
+  shape_desc: M, N, K
+  shapes:
+  - [256, 256]
 triu:
   shape_desc: M, N
   shapes:
@@ -2527,6 +2964,22 @@ trunc_divide_:
   shape_desc: M, N
   shapes:
   - [4096, 4096]
+try_low_latency_gemm:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 3072, 128]
+try_low_latency_gemm_residual:
+  shape_desc: M, N, K
+  shapes:
+  - [3, 7168, 3584]
+try_low_latency_gemm_vs_linear:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 3072, 128]
+try_low_latency_gemm_vs_vllm_plan:
+  shape_desc: M, N, K
+  shapes:
+  - [1, 3072, 128]
 unfold_backward:
   shape_desc: M, N
   shapes:
@@ -2558,6 +3011,10 @@ unsafe_index:
   - - [32, 32]
     - - [8]
       - [2, 8]
+unsafe_masked_index_put_accumulate_backward:
+  shape_desc: Fixed accepted backward input shape
+  shapes:
+  - [64, 64]
 upsample_bicubic2d_aa:
   shape_desc: N, C, H, W
   shapes:

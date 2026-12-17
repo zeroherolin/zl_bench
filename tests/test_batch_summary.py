@@ -7,6 +7,12 @@ SUCCESS              0.010000            0.008000          1.250  [torch.Size([1
 FAILED                    N/A                 N/A            N/A  [torch.Size([64, 512, 512])]
 """
 
+SKIPPED_LOG = """\
+Operator: softmax  (dtype=torch.bfloat16, mode=kernel, level=core)
+Status     Torch Latency (ms)   Gems Latency (ms)   Gems Speedup  Size Detail
+SKIPPED                   N/A                 N/A            N/A  [torch.Size([1024, 1024])]
+"""
+
 UPSTREAM_LOG = """\
 Operator: mm  Performance Test (dtype=torch.float16, mode=kernel,level=core)
 SUCCESS   0.003175   0.003074   1.033   36.843   [torch.Size([384, 384])]
@@ -31,6 +37,10 @@ def test_classify():
     assert batch_summary.classify(1, rows[:1], "") == "FAIL"
     assert batch_summary.classify(0, [], "== 1 skipped in 0.2s ==") == "SKIP"
     assert batch_summary.classify(0, [], "== 1 passed in 0.2s ==") == "FAIL"
+    skipped = batch_summary.parse_run_log(SKIPPED_LOG)
+    assert [r["row_status"] for r in skipped] == ["SKIPPED"]
+    assert batch_summary.classify(0, skipped, "") == "SKIP"
+    assert batch_summary.classify(0, rows[:1] + skipped, "") == "PASS"
 
 
 def test_skipped_count_reads_the_summary_line_wherever_it_is():

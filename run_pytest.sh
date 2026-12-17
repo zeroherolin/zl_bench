@@ -12,8 +12,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Every setting can be overridden by its environment variable; see README.
 
 # Op under test: $FLAGGEMS_DIR/benchmark/test_<OP_FILE>.py::test_<OP>
-OP="${OP:-fused_marlin_moe_w4a16_mxfp4}"
-OP_FILE="${OP_FILE:-fused_marlin_moe_w4a16_mxfp4}"
+OP="${OP:-mm}"
+OP_FILE="${OP_FILE:-mm}"
 
 # Upstream repo under test: FlagGems (package flag_gems, the default) or
 # FlagGems-vllm (package flaggems_vllm). The default is the FlagGems checkout
@@ -175,11 +175,13 @@ status=0
   status=0
   # -rsx: list skip/xfail reasons at the end of the log. no:cacheprovider: do
   # not write .pytest_cache into the upstream repo (concurrent batch writers clash).
+  # -p no:capture replaces -s: FlagGems-vllm's root conftest forces fd capture
+  # and showcapture=no, which swallows the result table run.log is parsed from.
   TRITON_CACHE_DIR="$CACHE_DIR" \
   FLAGGEMS_PERF_IR_DUMP_DIR="$OUT_DIR" \
   env "$AUTOTUNE_ENV" \
-  USE_FLAGTUNE="$USE_FLAGTUNE" python -u -m pytest -s -rsx "$TEST_PATH::test_${OP}" \
-    -p no:cacheprovider "${PLUGINS[@]}" "${PYTEST_COLOR[@]}" \
+  USE_FLAGTUNE="$USE_FLAGTUNE" python -u -m pytest -rsx "$TEST_PATH::test_${OP}" \
+    -p no:cacheprovider -p no:capture "${PLUGINS[@]}" "${PYTEST_COLOR[@]}" \
     --shape_file "$SHAPE_FILE" ${DTYPE_ARGS[@]+"${DTYPE_ARGS[@]}"} \
     --level core --mode kernel || status=$?
   rm -rf "$CACHE_DIR"

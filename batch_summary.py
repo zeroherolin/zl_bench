@@ -4,7 +4,7 @@
 The source is each op's run.log (ANSI-stripped by run_pytest.sh):
 - each table title `Operator: <op_name> (dtype=..., mode=..., level=...)`,
   in both the _pretty_report_plugin and the upstream format;
-- each SUCCESS/FAILED row: status, then the first three numeric columns are
+- each SUCCESS/FAILED/SKIPPED row: status, then the first three numeric columns are
   torch_lat / gems_lat / speedup (extra columns such as tflops/gbps go to
   extra_metrics), the rest is size_detail;
 - merged with ops_status.csv from run_batch.py (per-op status and notes).
@@ -29,7 +29,8 @@ OPERATOR_HEADER_RE = re.compile(
     r"^Operator:\s+(?P<name>\S+)\s+(?:Performance Test\s*)?"
     r"\(dtype=(?P<dtype>[^,]+),\s*mode=(?P<mode>[^,]+),\s*level=(?P<level>[^)]+)\)"
 )
-ROW_RE = re.compile(r"^(?P<status>SUCCESS|FAILED)\s+(?P<rest>\S.*)$")
+ROW_RE = re.compile(r"^(?P<status>SUCCESS|FAILED|SKIPPED)\s+(?P<rest>\S.*)$")
+TIME_SHARE_RE = re.compile(r"^pf\s+\S+\s*\|\s*dc\s+\S+\s*")
 NUM_TOKEN_RE = re.compile(
     r"^(?:N/A|nan|-?inf"
     r"|-?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)$"
@@ -56,26 +57,50 @@ SUMMARY_FIELDS = [
 
 
 def parse_run_log(text: str) -> List[Dict[str, str]]:
-    """All result-table rows of a run.log, across the per-dtype tables."""
+    """All result-table rows of a run.log, across the per-dtype tables.
+
+    Rows produced with --model-profile carry a 'Time Share (prefill/decode)' cell
+    ahead of Size Detail; it is skipped rather than swallowed into size_detail.
+    """
     rows: List[Dict[str, str]] = []
     cur_op, cur_dtype = "", ""
+    has_time_share = False
     for line in text.splitlines():
         stripped = line.strip()
         header = OPERATOR_HEADER_RE.match(stripped)
         if header:
             cur_op = header.group("name")
             cur_dtype = header.group("dtype").strip()
+            has_time_share = False
+            continue
+        if stripped.startswith("Status") and "Time Share" in stripped:
+            has_time_share = True
             continue
         m = ROW_RE.match(stripped)
         if not m:
             continue
-        tokens = m.group("rest").split()
+        rest = m.group("rest")
+        tokens = rest.split()
         metrics: List[str] = []
         while tokens and len(metrics) < 7 and NUM_TOKEN_RE.match(tokens[0]):
             metrics.append(tokens.pop(0))
-        # The first three numeric columns are torch_lat, gems_lat, speedup (upstream column order).
         while len(metrics) < 3:
             metrics.append("")
+        if has_time_share:
+            tail = " ".join(tokens)
+            time_share = ""
+            ts = TIME_SHARE_RE.match(tail)
+            if ts:
+                time_share = ts.group(0).strip()
+                tokens = tail[ts.end():].split()
+            elif tail.startswith("N/A "):
+                time_share = "N/A"
+                tokens = tail[4:].split()
+            extra_metrics = " ".join(metrics[3:])
+            if time_share:
+                extra_metrics = f"{extra_metrics} {time_share}".strip()
+        else:
+            extra_metrics = " ".join(metrics[3:])
         rows.append({
             "fg_op_name": cur_op,
             "dtype": cur_dtype,
@@ -83,7 +108,7 @@ def parse_run_log(text: str) -> List[Dict[str, str]]:
             "torch_lat": metrics[0],
             "gems_lat": metrics[1],
             "speedup": metrics[2],
-            "extra_metrics": " ".join(metrics[3:]),
+            "extra_metrics": extra_metrics,
             "size_detail": " ".join(tokens),
         })
     return rows
@@ -118,13 +143,18 @@ def marker_notes(text: str) -> str:
 
 
 def classify(rc: int, rows: List[Dict[str, str]], log_text: str) -> str:
-    """Per-op status: FAIL / SKIP / PASS (run_batch.py decides TIMEOUT itself)."""
+    """Per-op status: FAIL / SKIP / PASS (run_batch.py decides TIMEOUT itself).
+
+    SKIPPED result rows are upstream's 'baseline out of scope' rows: they are not a
+    failure, but a table with nothing else measured no row either."""
     if rc != 0:
         return "FAIL"
     if not rows:
         return "SKIP" if pytest_skipped_count(log_text) else "FAIL"
-    if any(r["row_status"] != "SUCCESS" for r in rows):
+    if any(r["row_status"] == "FAILED" for r in rows):
         return "FAIL"
+    if not any(r["row_status"] == "SUCCESS" for r in rows):
+        return "SKIP"
     return "PASS"
 
 

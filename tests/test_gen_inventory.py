@@ -35,6 +35,53 @@ def test_op_names_and_skip_marks():
     assert not any(gen._is_unconditional_skip(d) for d in funcs["test_scaled"].decorator_list)
 
 
+def test_backward_benchmarks_record_the_derived_op_name():
+    src = textwrap.dedent('''
+        def test_a():
+            BlasBenchmark(op_name="addbmm", is_backward=True).run()
+
+        def test_b():
+            BackwardBenchmark("cat", "cat_backward").run()
+
+        def test_c():
+            BackwardBenchmark("block_diag", "block_diag_backward").run()
+
+        def test_d():
+            class BackwardBenchmark(Benchmark):
+                def __init__(self, name, op_name):
+                    super().__init__(op_name=op_name, is_backward=True)
+
+        def test_e():
+            BlasBenchmark(op_name="already_backward", is_backward=True).run()
+
+        def test_f():
+            BlasBenchmark(op_name="acosh_backward_", is_backward=True).run()
+    ''')
+    tree = ast.parse(src)
+    funcs = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+    assert gen._op_names_in(funcs["test_a"]) == {"addbmm", "addbmm_backward"}
+    assert gen._op_names_in(funcs["test_b"]) == {"cat", "cat_backward"}
+    assert gen._op_names_in(funcs["test_c"]) == {"block_diag", "block_diag_backward"}
+    assert gen._op_names_in(funcs["test_e"]) == {"already_backward"}
+    assert gen._op_names_in(funcs["test_f"]) == {"acosh_backward_"}
+    # the class body's own call site (super().__init__(op_name=<parameter>)) adds nothing
+    assert gen._op_names_in(funcs["test_d"]) == set()
+
+
+def test_scan_repo_skips_deprecated(tmp_path):
+    bench = tmp_path / "benchmark"
+    (bench / "deprecated").mkdir(parents=True)
+    (bench / "test_live.py").write_text(BENCH_SRC)
+    (bench / "deprecated" / "test_old.py").write_text(
+        'def test_old():\n    OldBenchmark(op_name="old").run()\n')
+    rows, op_names = gen.scan_repo("main", tmp_path)
+    assert [r["op"] for r in rows] == ["skipped", "scaled"]
+    assert op_names == {"foo_op", "skipped_op", "scaled_mm"}
+    # classes and hardcoded-shape users of retired benchmarks are ignored too
+    assert "old" not in {n for _, t in gen._benchmark_modules([("main", tmp_path)])
+                         for n in gen._op_names_in(t)}
+
+
 def test_scan_repo(tmp_path):
     bench = tmp_path / "benchmark"
     (bench / "test_FLA").mkdir(parents=True)
@@ -251,3 +298,28 @@ def test_check_shapes_reads_scoped_keys(tmp_path, capsys):
     assert gen.check_shapes([y], {"mm"}, [("main", repo)]) == 2
     out = capsys.readouterr().out
     assert "2 stale: elsewhere:mm, vllm:gone" in out
+
+
+def test_scan_repo_resolves_baseline_op_names_and_shape_config_keys(tmp_path):
+    bench = tmp_path / "benchmark"
+    base = tmp_path / "baseline"
+    bench.mkdir(); base.mkdir()
+    (base / "my_op.py").write_text('OP_NAME = "my_op"\n')
+    (bench / "test_my_op.py").write_text(textwrap.dedent('''
+        from baseline import my_op
+        from . import base
+
+        def test_my_op():
+            base.Benchmark(op_name=my_op.OP_NAME, torch_op=None).run()
+    '''))
+    (bench / "test_shape_keys.py").write_text(textwrap.dedent('''
+        class B:
+            SHAPE_CONFIG_KEYS = ("shape_key_a", "BlasBenchmark")
+        def test_x():
+            pass
+    '''))
+    rows, names = gen.scan_repo("vllm", tmp_path)
+    by_op = {r["op"]: r for r in rows}
+    assert by_op["my_op"]["op_names"] == "my_op"
+    assert "my_op" in names
+    assert {"shape_key_a", "BlasBenchmark"} <= names

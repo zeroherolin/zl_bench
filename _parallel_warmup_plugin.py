@@ -1,9 +1,9 @@
 """pytest plugin: cut wall time by doing the autotune sweep on N GPUs in parallel.
 
 Why: for shape-heavy ops the sweep dominates, not the measurement. Measured on
-fused_marlin_moe_w4a16_mxfp4 / 53 shapes: 3755s total, of which the summed kernel
+a marlin MoE entry with dozens of shapes: 3755s total, of which the summed kernel
 time is 49ms; ttgir/index.tsv holds 2858 compiled variants, 2645 of them `sweep
-loser`. The same 53 shapes replayed (configs pinned, no sweep) take 196s. The
+loser`. Replaying the same configs (pinned, no sweep) takes 196s. The
 sweep is ~19x the measurement, so that is the part worth parallelizing.
 
 What this does NOT parallelize: the measurement. N processes hammering N GPUs of
