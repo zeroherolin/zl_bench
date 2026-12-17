@@ -1,43 +1,65 @@
-"""pytest plugin: swap `triton.testing.do_bench` for CUDA-graph timing.
+"""pytest plugin: time benchmarks with the backend's graph capture when it has one.
 
-Loaded via `-p _cudagraph_plugin` in run_pytest.sh's PLUGINS list (comment that
-line out to time with plain do_bench). Replaces do_bench at session configure,
-after Triton is loaded but before any benchmark calls it. Per measurement:
+Replaces `triton.testing.do_bench` at session configure, after Triton is
+loaded but before any benchmark calls it. The device backend comes from
+`zl_bench.backends`:
 
-1. synchronize, so inputs still in flight on the default stream are complete;
-2. warm fn up for the caller's warmup budget (_warmup_before_capture);
-3. run fn once with host syncs turned into errors: a call that synchronizes
-   with the host cannot be captured, so it goes straight to the fallback
-   without an aborted capture (_find_host_sync);
-4. time it with _graph_bench: triton's do_bench_cudagraph scheme (a graph of
-   n back-to-back calls, replayed 10 times, median), with at most
-   GRAPH_MAX_CALLS calls per graph; larger counts are reached by replaying
-   the graph several times per sample, so a sample still spans the rep
-   budget. An out-of-memory capture is retried with one call per graph.
+- backends whose torch device API exposes graph capture (`torch.cuda.CUDAGraph`
+  on NVIDIA/ROCm, `torch.npu.NPUGraph` on Ascend, ...) are timed in a captured
+  graph: synchronize, warm fn up for the caller's warmup budget
+  (_warmup_before_capture), reject calls that synchronize with the host
+  (_find_host_sync), then replay a graph of n back-to-back calls 10 times and
+  take the median (_graph_bench). At most GRAPH_MAX_CALLS calls go into one
+  graph; larger counts replay the graph several times per sample; an
+  out-of-memory capture is retried with one call per graph.
+- backends without graph capture keep the backend-aware
+  `triton.testing.do_bench`, wrapped only so its launches are marked as the
+  measured region (timing_scope). Ascend benchmarks bypass
+  `triton.testing.do_bench` and call
+  `triton.backends.ascend.testing.do_bench_npu`; that entry point is wrapped
+  the same way, never replaced.
 
 A call that cannot be captured falls back to plain do_bench and prints a
-BENCHMARK_DIRECT_NO_CUDAGRAPH marker into the log; a call that fails by itself,
+BENCHMARK_DIRECT_NO_GRAPH marker into the log; a call that fails by itself,
 during warmup and before any capture, raises as it would under do_bench.
-Captures run under a scratch CUDA RNG state (_capture_with_scratch_rng); an
-aborted capture is released (_release_memory) and followed by one untimed call
-(_absorb_aborted_capture) before the fallback.
+Captures run under a scratch RNG state when the device API supports it
+(_capture_with_scratch_rng); an aborted capture is released
+(_release_memory) and followed by one untimed call (_absorb_aborted_capture)
+before the fallback.
 """
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import math
 import os
 import statistics
 import sys
 
-import _timing_scope
+from .. import timing_scope
 
 _ORIGINAL_DO_BENCH = None  # triton.testing.do_bench, saved in pytest_configure
+_BACKEND = None            # zl_bench.backends.Backend, set in pytest_configure
 _MAX_CALLS_ENV = "GRAPH_MAX_CALLS"
 DEFAULT_MAX_CALLS = 1000
 MIN_SAFE_CALLS = 250  # smaller graphs read 1 us kernels too fast (graph_plan)
 N_SAMPLES = 10  # graph replays per measurement, as in do_bench_cudagraph
+
+
+def _backend():
+    global _BACKEND
+    if _BACKEND is None:
+        from .. import backends
+        _BACKEND = backends.current()
+    return _BACKEND
+
+
+def _api():
+    api = _backend().device_module()
+    if api is None:
+        raise RuntimeError(f"no torch device API for backend {_backend()}")
+    return api
 
 
 def max_calls_per_graph() -> int:
@@ -93,8 +115,8 @@ def _run_once(fn, grad_to_none):
     fn()
 
 
-def _is_fatal_cuda_error(exc: Exception) -> bool:
-    """True for CUDA context errors (illegal address, OOM, device-side assert):
+def _is_fatal_device_error(exc: Exception) -> bool:
+    """True for device context errors (illegal address, OOM, device-side assert):
     the context is poisoned, so re-raise rather than fall back and record a bogus
     latency as success.
 
@@ -117,7 +139,7 @@ def _is_fatal_cuda_error(exc: Exception) -> bool:
 
 
 def _warmup_before_capture(fn, warmup_ms, grad_to_none):
-    """Warm fn up before cudagraph capture.
+    """Warm fn up before graph capture.
 
     do_bench_cudagraph only warms up 5 iterations internally — too few for the
     MoE kernels, where the first calls trigger Triton autotune config
@@ -135,27 +157,27 @@ def _warmup_before_capture(fn, warmup_ms, grad_to_none):
     """
     import time
 
-    import torch
-
+    api = _api()
     # First call absorbs autotune/JIT compilation (can take seconds); discard it.
     _run_once(fn, grad_to_none)
-    torch.cuda.synchronize()
+    api.synchronize()
     # Size the warmup loop from one timed steady-state run. dt_ms includes
     # launch overhead, so n errs low for tiny kernels; warmup needn't be exact.
     t0 = time.perf_counter()
     _run_once(fn, grad_to_none)
-    torch.cuda.synchronize()
+    api.synchronize()
     dt_ms = (time.perf_counter() - t0) * 1000.0
     budget = warmup_ms if (warmup_ms and warmup_ms > 0) else 25.0
     n = int(budget / dt_ms) if dt_ms > 0 else 25
     n = max(5, min(n, 200))
     for _ in range(n):
         _run_once(fn, grad_to_none)
-    torch.cuda.synchronize()
+    api.synchronize()
 
 
 def _capture_with_scratch_rng(call):
-    """Run a graph capture under a throwaway CUDA RNG state.
+    """Run a graph capture under a throwaway RNG state where the device API
+    supports it.
 
     torch.cuda.graph's capture_begin unconditionally registers the default CUDA
     RNG generator and sets its capturing flag; when a capture aborts midway the
@@ -166,19 +188,26 @@ def _capture_with_scratch_rng(call):
     so prevent it instead: swap in a scratch state via graphsafe_set_state
     before capturing and restore the original state object afterwards, success
     or failure. The real generator never takes part in a capture, so poisoning
-    can only land on the discarded scratch state, and _seed_plugin determinism
-    is left untouched."""
-    import torch
-    dev = torch.cuda.current_device()
-    gen = torch.cuda.default_generators[dev]
-    saved = gen.graphsafe_get_state()
-    scratch = torch.Generator(device="cuda")
-    scratch.manual_seed(gen.initial_seed())
-    gen.graphsafe_set_state(scratch)
+    can only land on the discarded scratch state, and seed determinism
+    is left untouched. Device APIs without default_generators capture as is."""
+    api = _api()
+    gen = saved = None
+    try:
+        if hasattr(api, "default_generators") and hasattr(api, "current_device"):
+            import torch
+            dev = api.current_device()
+            gen = api.default_generators[dev]
+            saved = gen.graphsafe_get_state()
+            scratch = torch.Generator(device=_backend().device_type)
+            scratch.manual_seed(gen.initial_seed())
+            gen.graphsafe_set_state(scratch)
+    except Exception:
+        gen = saved = None
     try:
         return call()
     finally:
-        gen.graphsafe_set_state(saved)
+        if gen is not None:
+            gen.graphsafe_set_state(saved)
 
 
 def _release_memory():
@@ -187,10 +216,10 @@ def _release_memory():
     runs; for inputs of tens of GiB a few of them leave too little memory for
     the next measurement. Call outside any except block: a live exception's
     traceback still references the graph."""
-    import torch
     gc.collect()
-    torch.cuda.synchronize()
-    torch.cuda.empty_cache()
+    backend = _backend()
+    backend.synchronize()
+    backend.empty_cache()
 
 
 def _find_host_sync(run):
@@ -199,10 +228,15 @@ def _find_host_sync(run):
     A host sync (tensor.item(), nonzero, a device-to-host copy) is illegal
     during capture, so such a call can only be timed with plain do_bench.
     Detecting it up front with torch's sync debug mode avoids an aborted
-    capture and the memory it would strand."""
-    import torch
-    mode = torch.cuda.get_sync_debug_mode()
-    torch.cuda.set_sync_debug_mode("error")
+    capture and the memory it would strand. Device APIs without sync debug
+    mode skip this check and fall back on capture failure."""
+    api = _api()
+    get_mode = getattr(api, "get_sync_debug_mode", None)
+    set_mode = getattr(api, "set_sync_debug_mode", None)
+    if get_mode is None or set_mode is None:
+        return None
+    mode = get_mode()
+    set_mode("error")
     try:
         run()
     except RuntimeError as exc:
@@ -210,8 +244,8 @@ def _find_host_sync(run):
             raise
         return " ".join(str(exc).split())
     finally:
-        torch.cuda.set_sync_debug_mode(mode)
-    torch.cuda.synchronize()
+        set_mode(mode)
+    api.synchronize()
     return None
 
 
@@ -219,56 +253,70 @@ class _HostSync(RuntimeError):
     pass
 
 
+def _is_oom(exc: Exception) -> bool:
+    if type(exc).__name__ == "OutOfMemoryError":
+        return True
+    return "out of memory" in str(exc).lower()
+
+
 def _graph_bench(fn, rep, grad_to_none, quantiles, return_mode):
-    """CUDA-graph timing, following triton.testing.do_bench_cudagraph, with at
+    """Graph timing, following triton.testing.do_bench_cudagraph, with at
     most max_calls_per_graph() calls per graph (graph_plan)."""
-    import torch
+    api = _api()
+    graph_cls = _backend().graph_class()
+    if graph_cls is None:
+        raise RuntimeError(f"backend {_backend()} has no graph capture API")
 
     def capture(n_calls):
-        g = torch.cuda.CUDAGraph()
-        with torch.cuda.graph(g):
+        g = graph_cls()
+        with api.graph(g):
             for _ in range(n_calls):
                 _run_once(fn, grad_to_none)
-        torch.cuda.synchronize()
+        api.synchronize()
         return g
 
-    caller = torch.cuda.current_stream()
-    stream = torch.cuda.Stream()
-    stream.wait_stream(caller)
-    with torch.cuda.stream(stream):
+    stream = None
+    if all(hasattr(api, name) for name in ("Stream", "current_stream", "stream")):
+        caller = api.current_stream()
+        stream = api.Stream()
+        if hasattr(stream, "wait_stream"):
+            stream.wait_stream(caller)
+    ctx = api.stream(stream) if stream is not None else contextlib.nullcontext()
+    with ctx:
         fn()
         if grad_to_none is not None:
             for x in grad_to_none:
                 x.detach_()
                 x.requires_grad_(True)
                 x.grad = None
-        start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+        start, end = api.Event(enable_timing=True), api.Event(enable_timing=True)
         start.record()
         for _ in range(5):
             fn()
         end.record()
-        torch.cuda.synchronize()
+        api.synchronize()
         n_calls, replays = graph_plan(start.elapsed_time(end) / 5, rep, max_calls_per_graph())
         graph = None
         try:
             graph = capture(n_calls)
-        except torch.OutOfMemoryError:
-            pass  # retried below, once the failed graph is no longer referenced
+        except Exception as exc:
+            if not _is_oom(exc):
+                raise
         if graph is None:
             _release_memory()
             op = os.environ.get("FLAGGEMS_PERF_CURRENT_OP", "<unknown>")
-            print(f"CUDAGRAPH_OOM_RETRY op={op} calls_per_graph=1", flush=True)
+            print(f"GRAPH_OOM_RETRY op={op} calls_per_graph=1", flush=True)
             n_total = n_calls * replays
             n_calls, replays = 1, n_total
             graph = capture(1)  # a second OOM is real: the caller treats it as fatal
         times = []
         for _ in range(N_SAMPLES):
-            start, end = torch.cuda.Event(enable_timing=True), torch.cuda.Event(enable_timing=True)
+            start, end = api.Event(enable_timing=True), api.Event(enable_timing=True)
             start.record()
             for _ in range(replays):
                 graph.replay()
             end.record()
-            torch.cuda.synchronize()
+            api.synchronize()
             times.append(start.elapsed_time(end) / (n_calls * replays))
     return summarize(times, quantiles, return_mode)
 
@@ -284,26 +332,38 @@ def _absorb_aborted_capture(fn):
     state. Without this throwaway call the plain do_bench fallback would fail
     the op although nothing is wrong with it.
     """
-    import torch
     try:
         fn()
-        torch.cuda.synchronize()
+        _api().synchronize()
     except Exception as exc:
-        if _is_fatal_cuda_error(exc):
+        if _is_fatal_device_error(exc):
             raise
 
 
+def _plain_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
+                    quantiles=None, return_mode="mean", **kwargs):
+    """Backend-aware triton.testing.do_bench, with timing_scope marking."""
+    fn = timing_scope.timed(fn)
+    return _ORIGINAL_DO_BENCH(fn, warmup=warmup, rep=rep, grad_to_none=grad_to_none,
+                              quantiles=quantiles, return_mode=return_mode, **kwargs)
+
+
 def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
-                      quantiles=None, return_mode="mean"):
-    """Drop-in replacement for triton.testing.do_bench using CUDA-graph timing."""
+                      quantiles=None, return_mode="mean", **kwargs):
+    """Drop-in replacement for triton.testing.do_bench using graph timing."""
     op = os.environ.get("FLAGGEMS_PERF_CURRENT_OP", "<unknown>")
-    fn = _timing_scope.timed(fn)  # its launches are the measurement's (_ir_dump_plugin)
+    fn = timing_scope.timed(fn)  # its launches are the measurement's (ir_dump)
+    if kwargs:
+        # An extra argument (e.g. FlagTree's device_type): let the backend's
+        # do_bench interpret it instead of guessing what it selects.
+        return _ORIGINAL_DO_BENCH(fn, warmup=warmup, rep=rep, grad_to_none=grad_to_none,
+                                  quantiles=quantiles, return_mode=return_mode, **kwargs)
+    api = _api()
     # The graph runs on a fresh side stream; input tensors produced just
     # before (quantize/topk in the input iter) may still be in flight, and
     # racing on them intermittently kills the context (illegal instruction
     # from a device trap on garbage indices). Sync before switching streams.
-    import torch
-    torch.cuda.synchronize()
+    api.synchronize()
     # Settle autotune/JIT before capture (rationale: _warmup_before_capture). Outside
     # the fallback: fn runs here as it would under plain do_bench, so an error is fn's
     # own and plain do_bench would only raise it again. The autotuner times every
@@ -324,13 +384,13 @@ def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
     except Exception as exc:
         # Re-raise genuine device failures; anything else falls back to plain
         # do_bench, with the failing phase in the marker.
-        if _is_fatal_cuda_error(exc):
+        if _is_fatal_device_error(exc):
             raise
         failure = (type(exc).__name__, " ".join(str(exc).split())[:160])
     # Out of the except block, so the failed graph is unreferenced and can be freed.
-    from _term_style import YELLOW, paint
+    from ..term_style import YELLOW, paint
     print(
-        paint(f"BENCHMARK_DIRECT_NO_CUDAGRAPH op={op} phase={phase} "
+        paint(f"BENCHMARK_DIRECT_NO_GRAPH op={op} phase={phase} "
               f"reason={failure[0]} detail={failure[1]!r}", YELLOW),
         flush=True,
     )
@@ -341,23 +401,57 @@ def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
                               quantiles=quantiles, return_mode=return_mode)
 
 
+def _wrap_ascend_timing():
+    """Mark launches inside triton.backends.ascend.testing.do_bench_npu as
+    measured, without changing how Ascend times (its native profiler)."""
+    try:
+        from triton.backends.ascend import testing as ascend_testing
+    except Exception:
+        return False
+    original = getattr(ascend_testing, "do_bench_npu", None)
+    if original is None or getattr(original, "_zl_timing_wrapped", False):
+        return False
+
+    def wrapped(funcs, *args, **kwargs):
+        if isinstance(funcs, list):
+            funcs = [timing_scope.timed(fn) for fn in funcs]
+        else:
+            funcs = timing_scope.timed(funcs)
+        return original(funcs, *args, **kwargs)
+
+    wrapped._zl_timing_wrapped = True
+    ascend_testing.do_bench_npu = wrapped
+    return True
+
+
 def pytest_configure(config):
-    global _ORIGINAL_DO_BENCH
+    global _ORIGINAL_DO_BENCH, _BACKEND
     import pytest
     import triton.testing
 
-    from _term_style import tag
+    from .. import backends
+    from ..term_style import tag
     try:
         cap = max_calls_per_graph()
     except ValueError as exc:
         # a usage error: pytest prints the one line, not an internal-error traceback
         raise pytest.UsageError(str(exc)) from None
+    _BACKEND = backends.current()
     _ORIGINAL_DO_BENCH = triton.testing.do_bench
-    triton.testing.do_bench = _patched_do_bench
-    print(f"{tag('[cudagraph-plugin]')} triton.testing.do_bench → CUDA-graph timing "
-          f"({f'at most {cap} calls per graph' if cap > 0 else 'no cap on calls per graph'})",
-          file=sys.stderr, flush=True)
-    if 0 < cap < MIN_SAFE_CALLS:
-        print(f"{tag('[cudagraph-plugin]')} warning: {_MAX_CALLS_ENV}={cap} is below "
-              f"{MIN_SAFE_CALLS}; graphs that small read sub-microsecond kernels too fast",
+    if _BACKEND.graphs_supported():
+        triton.testing.do_bench = _patched_do_bench
+        print(f"{tag('[graph-timing-plugin]')} triton.testing.do_bench → graph timing "
+              f"on {_BACKEND} "
+              f"({f'at most {cap} calls per graph' if cap > 0 else 'no cap on calls per graph'})",
               file=sys.stderr, flush=True)
+        if 0 < cap < MIN_SAFE_CALLS:
+            print(f"{tag('[graph-timing-plugin]')} warning: {_MAX_CALLS_ENV}={cap} is below "
+                  f"{MIN_SAFE_CALLS}; graphs that small read sub-microsecond kernels too fast",
+                  file=sys.stderr, flush=True)
+        return
+    triton.testing.do_bench = _plain_do_bench
+    note = f"{tag('[graph-timing-plugin]')} {_BACKEND} has no graph capture API; " \
+           "triton.testing.do_bench kept (measurements still tracked)"
+    if _BACKEND.vendor == "ascend" and _wrap_ascend_timing():
+        note += "; triton.backends.ascend.testing.do_bench_npu wrapped"
+    print(note, file=sys.stderr, flush=True)

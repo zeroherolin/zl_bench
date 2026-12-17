@@ -1,4 +1,4 @@
-import ir_gate
+from zl_bench.tools import ir_gate
 
 TTGIR = """\
 #loc = loc("k.py":1:0)
@@ -30,8 +30,8 @@ def _run_dir(root, kernels):
         (d / f"{kernel}.ttir").write_text("module {}")
         (d / f"{kernel}.json").write_text("{}")
         rows.append(f"4x4\t{kernel}\tw4s3.ttgir\t{launches}\t0\t4\t3\t{{}}\t{h}")
-    (root / "ttgir").mkdir()
-    (root / "ttgir" / "index.tsv").write_text("\n".join(rows) + "\n")
+    (root / "ir").mkdir()
+    (root / "ir" / "index.tsv").write_text("\n".join(rows) + "\n")
     return root
 
 
@@ -62,28 +62,42 @@ def test_collect_single_run_dir(tmp_path):
     run = _run_dir(tmp_path / "softmax_run", [("H1", "softmax_kernel", 1)])
     (item,) = ir_gate.collect([run])
     assert item.label == "softmax_run"
-    assert str(item.key) == "H1/softmax_kernel.ttgir"
+    assert item.recorded is not None and item.recorded.name == "w4s3.ttgir"
 
 
-def _digest(ttgir="t1", norm="n1", cubin="c1", shared=0):
-    return {"ttgir": ttgir, "ttgir_norm": norm, "ops": {}, "llir": "l1", "ptx": "p1",
-            "cubin": cubin, "meta": {"shared": shared, "num_warps": 4}}
+def _digest(ir="t1", norm="n1", binary="c1", shared=0, stages=("ttgir", "llir", "ptx", "cubin")):
+    digests = {s: f"{s}-{ir}" for s in stages}
+    digests[stages[-1]] = binary
+    out = {"ir": ir, "ir_norm": norm, "ops": {}, "stages": list(stages),
+           "digests": digests, "binary": binary, "main_ir": stages[0],
+           "meta": {"shared": shared, "num_warps": 4}}
+    return out
 
 
 def test_compare_finds_the_first_differing_stage():
     base = _digest()
-    assert ir_gate.compare(base, _digest(), "cubin") == ("0", "-", "same")
-    # same TTGIR, different binary: only the cubin gate sees it
-    assert ir_gate.compare(base, _digest(cubin="c2"), "cubin") == ("1", "cubin", "same")
-    assert ir_gate.compare(base, _digest(cubin="c2"), "ttgir") == ("0", "-", "same")
-    # a reordered TTGIR that ends in the same binary measures the same: a control
-    assert ir_gate.compare(base, _digest(ttgir="t2"), "cubin") == ("0", "(ttgir)", "order")
-    assert ir_gate.compare(base, _digest(ttgir="t2"), "ttgir") == ("1", "ttgir", "order")
-    other = _digest(ttgir="t2", norm="n2", cubin="c2")
-    assert ir_gate.compare(base, other, "cubin") == ("1", "ttgir", "changed")
-    assert ir_gate.compare(base, _digest(shared=1024), "cubin") == ("1", "meta", "same")
-    assert ir_gate.compare(base, _digest(ttgir="t2", shared=1024), "cubin") == ("1", "ttgir", "order")
-    assert ir_gate.compare(base, None, "cubin") == ("?", "error", "?")
+    assert ir_gate.compare(base, _digest(), "binary") == ("0", "-", "same")
+    # same main IR, different binary: only the binary gate sees it
+    assert ir_gate.compare(base, _digest(binary="c2"), "binary") == ("1", "cubin", "same")
+    assert ir_gate.compare(base, _digest(binary="c2"), "ir") == ("0", "-", "same")
+    # a reordered main IR that ends in the same binary measures the same: a control
+    assert ir_gate.compare(base, _digest(ir="t2"), "binary") == ("0", "(ttgir)", "order")
+    assert ir_gate.compare(base, _digest(ir="t2"), "ir") == ("1", "ttgir", "order")
+    other = _digest(ir="t2", norm="n2", binary="c2")
+    assert ir_gate.compare(base, other, "binary") == ("1", "ttgir", "changed")
+    assert ir_gate.compare(base, _digest(shared=1024), "binary") == ("1", "meta", "same")
+    assert ir_gate.compare(base, _digest(ir="t2", shared=1024), "binary") == ("1", "ttgir", "order")
+    assert ir_gate.compare(base, None, "binary") == ("?", "error", "?")
+
+
+def test_compare_works_for_any_backend_stage_names():
+    stages = ("ttadapter", "mlirbc", "bcmlir", "npubin")
+    base = _digest(stages=stages)
+    assert ir_gate.compare(base, _digest(stages=stages), "binary") == ("0", "-", "same")
+    assert ir_gate.compare(base, _digest(stages=stages, binary="c2"), "binary") == (
+        "1", "npubin", "same")
+    assert ir_gate.compare(base, _digest(stages=stages, ir="t2"), "ir") == (
+        "1", "ttadapter", "order")
 
 
 def _row(kernels, row="0"):
@@ -144,7 +158,7 @@ def test_option_drift():
     # recorded with the newer build: nothing unrecorded, but the older side lacks it
     recorded_new = dict(new, unrecorded_options=[])
     assert ir_gate.option_drift([old], [recorded_new]) == ["pipeline_merge_loads"]
-    # no --base (the recorded ttgir is the baseline) and failed compiles are no evidence
+    # no --base (the recorded main IR is the baseline) and failed compiles are no evidence
     assert ir_gate.option_drift([], [recorded_new]) == []
     assert ir_gate.option_drift([None], [None]) == []
 
@@ -158,3 +172,115 @@ def test_op_counts_and_diff():
     diff = ir_gate.op_diff({"ops": base}, {"ops": new})
     assert diff == "ttg.local_load:+2 arith.addi:-1 tt.foo.bar:+1"
     assert ir_gate.op_diff(None, {"ops": new}) == ""
+
+
+def test_compile_one_follows_the_backend_stage_pipeline(tmp_path, monkeypatch):
+    import json
+    import sys
+    import types
+
+    class Options:
+        def __init__(self, **kw):
+            self.__dict__.update(kw)
+
+    class FakeBackend:
+        def parse_options(self, opts):
+            values = {"num_warps": 4, "num_stages": 3}
+            values.update(opts)
+            return Options(**values)
+
+        def add_stages(self, stages, options, language):
+            if self.target == "simt":
+                stages["ttir"] = lambda m, md: m
+                stages["npubin"] = lambda m, md: b"simt-binary"
+                return
+            stages["ttir"] = lambda m, md: m
+            stages["ttadapter"] = lambda m, md: f"module {{ ttadapter w{md['num_warps']} }}"
+            stages["mlirbc"] = lambda m, md: b"bc"
+            stages["bcmlir"] = lambda m, md: "module { bcmlir }"
+            stages["npubin"] = lambda m, md: b"npubin"
+
+        def get_codegen_implementation(self, options):
+            return {}
+
+        def get_module_map(self):
+            return {}
+
+        def make_ir(self, src, options, codegen, module_map, context):
+            return "module { ttir }"
+
+    class GPUTarget:
+        def __init__(self, backend, arch, warp_size):
+            self.backend, self.arch, self.warp_size = backend, arch, warp_size
+
+    class IRSource:
+        ext = "ttir"
+        language = "triton"
+
+        def __init__(self, path, context, backend):
+            self.path = path
+
+    def make_backend(target):
+        backend = FakeBackend()
+        backend.target = target.backend
+        return backend
+
+    triton = types.ModuleType("triton")
+    c_mod = types.ModuleType("triton._C")
+    libtriton = types.ModuleType("triton._C.libtriton")
+    libtriton.ir = types.SimpleNamespace(context=lambda: "ctx")
+    backends = types.ModuleType("triton.backends")
+    backends_compiler = types.ModuleType("triton.backends.compiler")
+    backends_compiler.GPUTarget = GPUTarget
+    compiler = types.ModuleType("triton.compiler")
+    compiler_compiler = types.ModuleType("triton.compiler.compiler")
+    compiler_compiler.IRSource = IRSource
+    compiler_compiler.make_backend = make_backend
+    triton._C = c_mod
+    triton.backends = backends
+    triton.compiler = compiler
+    c_mod.libtriton = libtriton
+    backends.compiler = backends_compiler
+    compiler.compiler = compiler_compiler
+    for name, mod in {
+        "triton": triton, "triton._C": c_mod, "triton._C.libtriton": libtriton,
+        "triton.backends": backends, "triton.backends.compiler": backends_compiler,
+        "triton.compiler": compiler, "triton.compiler.compiler": compiler_compiler,
+    }.items():
+        monkeypatch.setitem(sys.modules, name, mod)
+
+    def record(target_backend, arch):
+        folder = tmp_path / target_backend
+        folder.mkdir()
+        ttir = folder / "k.ttir"
+        ttir.write_text("module {}")
+        ttir.with_suffix(".json").write_text(json.dumps({
+            "target": {"backend": target_backend, "arch": arch, "warp_size": 1},
+            "num_warps": 4, "num_stages": 2, "hash": target_backend}))
+        return ttir
+
+    ttir = record("npu", "Ascend910B")
+    dest = tmp_path / "out" / "npu"
+    assert ir_gate._compile_one(str(ttir), str(dest), "binary") is None
+    digest = json.loads((tmp_path / "out" / "npu.digest.json").read_text())
+    assert digest["stages"] == ["ttadapter", "mlirbc", "bcmlir", "npubin"]
+    assert digest["main_ir"] == "ttadapter" and digest["binary"] == ir_gate._digest(b"npubin")
+    assert (tmp_path / "out" / "npu.ttadapter").read_text() == "module { ttadapter w4 }"
+
+    dest_ir = tmp_path / "out" / "npu_ir"
+    assert ir_gate._compile_one(str(ttir), str(dest_ir), "ir") is None
+    digest_ir = json.loads((tmp_path / "out" / "npu_ir.digest.json").read_text())
+    assert digest_ir["stages"] == ["ttadapter"] and "binary" not in digest_ir
+    assert digest_ir["main_ir"] == "ttadapter"
+
+    # A backend that lowers straight to its binary has only ttir as readable IR.
+    simt = record("simt", "x")
+    dest_simt = tmp_path / "out" / "simt_ir"
+    assert ir_gate._compile_one(str(simt), str(dest_simt), "ir") is None
+    digest_simt = json.loads((tmp_path / "out" / "simt_ir.digest.json").read_text())
+    assert digest_simt["stages"] == [] and digest_simt["main_ir"] == "ttir"
+    assert (tmp_path / "out" / "simt_ir.ttir").is_file()
+    assert ir_gate._compile_one(str(simt), str(tmp_path / "out" / "simt_bin"), "binary") is None
+    digest_simt_bin = json.loads((tmp_path / "out" / "simt_bin.digest.json").read_text())
+    assert digest_simt_bin["stages"] == ["npubin"] and digest_simt_bin["main_ir"] == "ttir"
+    assert digest_simt_bin["binary"] == ir_gate._digest(b"simt-binary")

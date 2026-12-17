@@ -4,7 +4,7 @@
 Repeated-measures A/B (the output dir of ab_run.py): every row has one sample per
 round and side, and gets a verdict from both samples (ab_stats.py):
 
-  python ab_compare.py runs/ab_x [--gate runs/gate_x] [--rounds 7-12] [--csv rows.csv] [-v]
+  python -m zl_bench.tools.ab_compare runs/ab_x [--gate runs/gate_x] [--rounds 7-12] [--csv rows.csv] [-v]
 
   verdict  faster / slower: |median gap| > --threshold, shown by the rank test
            (Mann-Whitney p < --alpha) or by the pairing (every round agrees and the
@@ -23,9 +23,9 @@ analysis to a range of rounds.
 
 Independent recheck of weak results, on fresh rounds:
 
-  python ab_compare.py runs/ab_x --gate G --recheck-list recheck.txt   # ops with weak rows
-  python ab_run.py ... --out runs/ab_x --ops-file recheck.txt --add-rounds 6   # say rounds 15-20
-  python ab_compare.py runs/ab_x --gate G --confirm 15-20
+  python -m zl_bench.tools.ab_compare runs/ab_x --gate G --recheck-list recheck.txt   # weak rows
+  python -m zl_bench.tools.ab_run ... --out runs/ab_x --ops-file recheck.txt --add-rounds 6
+  python -m zl_bench.tools.ab_compare runs/ab_x --gate G --confirm 15-20
 
 A faster/slower row (not a control) is weak if |gap| < --weak-gap (2%), |gap| < 2x
 the larger coefficient of variation of its two samples, its table was timed by plain
@@ -48,8 +48,8 @@ options, not what such a run launched.
 Single comparison of two run dirs or two run_batch.py batch dirs (one sample per
 row, no verdict; B usually replayed A's record):
 
-  python ab_compare.py runs/softmax_A runs/softmax_B [--min 0.03] [--quiet]
-  python ab_compare.py runs/batch_A runs/batch_B
+  python -m zl_bench.tools.ab_compare runs/softmax_A runs/softmax_B [--min 0.03] [--quiet]
+  python -m zl_bench.tools.ab_compare runs/batch_A runs/batch_B
 
 Ratio = A/B Gems latency (>1 means B is faster). Rows are paired by (table op_name,
 dtype, row index) and count only if SUCCESS on both sides. A single comparison is a
@@ -63,16 +63,17 @@ import argparse
 import csv
 import json
 import math
+import re
 import statistics
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Set, Tuple
 
-import ab_stats
-from batch_summary import OPERATOR_HEADER_RE, parse_run_log, read_table
+from . import ab_stats
+from .batch_summary import OPERATOR_HEADER_RE, parse_run_log, read_table
 
-NOCG = "BENCHMARK_DIRECT_NO_CUDAGRAPH"
+NOCG_RE = re.compile(r"BENCHMARK_DIRECT_NO_(?:CUDAGRAPH|GRAPH)\b")
 FALLBACK = "AUTOTUNE_REPLAY_FALLBACK"
 MANIFEST = "ab.json"
 
@@ -111,7 +112,7 @@ def nocg_tables(text: str) -> set:
     out, pending = set(), 0
     for line in text.splitlines():
         s = line.strip()
-        if NOCG in s:
+        if NOCG_RE.search(s):
             pending += 1
             continue
         h = OPERATOR_HEADER_RE.match(s)
@@ -297,7 +298,7 @@ def load_samples(ab_dir: Path, rng: Optional[Tuple[int, int]] = None,
 
 def load_binaries(run_dir: Path) -> Dict[Key, str]:
     """(op_name, dtype, row) -> the binaries the row's measurement launched, from the
-    run's rows.tsv: the sorted fingerprints (_binary_id) of its kernels, "-" for a row
+    run's rows.tsv: the sorted fingerprints (binary_id) of its kernels, "-" for a row
     that launched none, "?" where the run could not tell (a row it did not track, a
     kernel without a binary in the cache). Rows of a run that recorded none, or cut
     off in a damaged file, are left out."""

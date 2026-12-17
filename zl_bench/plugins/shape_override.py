@@ -37,9 +37,9 @@ import sys
 
 import yaml
 
-import _shape_scope
-from _fg_benchmark import benchmark_classes
-from _term_style import tag
+from .. import shape_scope
+from ..fg_benchmark import benchmark_classes
+from ..term_style import tag
 
 _TAG = "[shape-override-plugin]"
 _entries: dict = {}  # top-level yaml key (op_name or class name) -> entry
@@ -169,7 +169,7 @@ def _yaml_input_iter(original):
         shapes = _yaml_shapes(getattr(self, "op_name", None))
         input_fn = getattr(self, "input_fn", None)
         if shapes and _takes_shape_dtype_device(input_fn):
-            for shape in _shape_scope.walk(shapes):
+            for shape in shape_scope.walk(shapes):
                 yield from input_fn(tuple(shape), dtype, self.device)
         else:
             _own_inputs.add(getattr(self, "op_name", None))
@@ -192,7 +192,7 @@ def _upstream(original, name, builder):
         raise RuntimeError(
             f"{_TAG} {builder}: upstream no longer defines {name!r} in "
             f"{original.__globals__.get('__name__', '?')}; update _BESPOKE_BUILDERS in "
-            "_shape_override_plugin.py, or drop the yaml entry to keep upstream's shapes"
+            "shape_override.py, or drop the yaml entry to keep upstream's shapes"
         ) from None
 
 
@@ -205,7 +205,7 @@ def _upsample_builder(self, dtype, shapes, original):
 
 def _fused_deepseek_builder(self, dtype, shapes, original):
     TestParam = _upstream(original, "TestParam", "_fused_deepseek_builder")
-    for num_tokens, num_heads, num_tokens_insert, block_size, max_pos, eps in _shape_scope.walk(shapes):
+    for num_tokens, num_heads, num_tokens_insert, block_size, max_pos, eps in shape_scope.walk(shapes):
         yield from type(self).make_input(TestParam(
             num_tokens=num_tokens, num_heads=num_heads,
             num_tokens_insert=num_tokens_insert, block_size=block_size,
@@ -261,7 +261,7 @@ def _load(path: str) -> dict:
 
 def pytest_collection_finish(session):
     # After collection: every Benchmark subclass is defined by now, and
-    # _ir_dump_plugin (trylast) wraps the get_input_iter installed here.
+    # ir_dump (trylast) wraps the get_input_iter installed here.
     _entries.update(_load(session.config.getoption("shape_file", default="")))
     from benchmark import base
     _patch_init_user_config(base.Benchmark)

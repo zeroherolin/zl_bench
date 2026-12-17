@@ -3,8 +3,7 @@ import threading
 
 import pytest
 
-import ab_run
-import run_batch
+from zl_bench.tools import ab_run, run_batch
 
 CASES = [run_batch.Case("main", "softmax", "softmax", "softmax"),
          run_batch.Case("vllm", "mm", "mm", "mm")]

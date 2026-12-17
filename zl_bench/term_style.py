@@ -1,14 +1,14 @@
 """Shared ANSI color helper for zl_bench plugins and scripts.
 
 Color policy, decided once at import (env is fixed before python starts):
-1. FLAGGEMS_PERF_COLOR=always|never wins — run_pytest.sh sets `always` when
+1. FLAGGEMS_PERF_COLOR=always|never wins — scripts/run_pytest.sh sets `always` when
    *its* stdout is a tty, because the tee pipeline hides the tty from python;
 2. FORCE_COLOR forces on (or off when set to 0/false, node semantics), taking
    precedence over NO_COLOR;
 3. NO_COLOR (non-empty) forces off;
 4. otherwise: on iff stdout is a tty.
 
-run.log stays plain either way: run_pytest.sh strips ANSI from the log file
+run.log stays plain either way: scripts/run_pytest.sh strips ANSI from the log file
 after the run.
 """
 

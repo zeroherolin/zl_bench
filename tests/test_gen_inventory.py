@@ -4,8 +4,8 @@ import textwrap
 import pytest
 import yaml
 
-import gen_inventory as gen
-import shape_set
+from zl_bench.tools import gen_inventory as gen
+from zl_bench.tools import shape_set
 
 BENCH_SRC = textwrap.dedent('''
     import pytest

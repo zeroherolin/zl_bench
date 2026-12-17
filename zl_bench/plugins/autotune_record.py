@@ -137,8 +137,8 @@ def _compute_key(tuner: Any, args: Tuple[Any, ...], kwargs: Dict[str, Any]) -> O
 def _emit_marker(reason: str) -> None:
     # Marker lands in run.log (grep it to audit replay coverage); flush so it
     # appears before the kernel runs. Yellow on the live terminal only —
-    # run_pytest.sh strips ANSI from run.log.
-    from _term_style import YELLOW, paint
+    # scripts/run_pytest.sh strips ANSI from run.log.
+    from ..term_style import YELLOW, paint
     print(paint(f"AUTOTUNE_REPLAY_FALLBACK reason={reason}", YELLOW), flush=True)
 
 
@@ -266,14 +266,14 @@ def _dump_record(record_dir: str) -> None:
         path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     except Exception as exc:
         # Don't break the run if dump fails; the perf row is still produced.
-        from _term_style import tag
+        from ..term_style import tag
         print(f"{tag('[autotune-record-plugin]')} dump failed: {exc}",
               file=sys.stderr, flush=True)
 
 
 def pytest_configure(config):
     global _wrap
-    from _term_style import tag
+    from ..term_style import tag
     record_dir = os.environ.get(_RECORD_DIR_ENV, "").strip()
     replay_dir = os.environ.get(_REPLAY_DIR_ENV, "").strip()
     if record_dir and replay_dir:
@@ -309,7 +309,7 @@ def pytest_collection_finish(session):
     # would initialize a second runtime in this process for nothing.
     if _wrap is None:
         return
-    from _term_style import tag
+    from ..term_style import tag
     patched = []
     for pkg in _LIBTUNER_PKGS:
         if pkg not in sys.modules:

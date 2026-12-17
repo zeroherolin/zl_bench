@@ -33,6 +33,6 @@ jobs:
       - name: Lint Python
         run: ruff check .
       - name: Lint shell
-        run: shellcheck run_pytest.sh
+        run: shellcheck scripts/run_pytest.sh
       - name: Unit tests
         run: python -m pytest

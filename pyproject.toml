@@ -1,5 +1,17 @@
-# Tool configuration only: zl_bench is a set of scripts and pytest plugins,
-# not an installable package.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zl-bench"
+version = "0.1.0"
+description = "Operator-level A/B benchmarking plugins and drivers for FlagGems"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pytest>=7", "PyYAML>=6"]
+
+[tool.setuptools.packages.find]
+include = ["zl_bench*"]
 
 [tool.ruff]
 line-length = 110

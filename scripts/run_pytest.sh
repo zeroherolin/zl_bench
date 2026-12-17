@@ -1,12 +1,13 @@
 #!/bin/bash
 # Single-op benchmark entry. Edit the config section or override any setting
 # with the environment variable of the same name:
-#   OP=softmax OP_FILE=softmax SHAPE_FILE=my_shapes.yaml bash run_pytest.sh
+#   OP=softmax OP_FILE=softmax SHAPE_FILE=my_shapes.yaml bash scripts/run_pytest.sh
 # Outputs land in runs/<op>_<timestamp>/: run.log, shapes.yaml,
-# autotune_records/, ttgir/, ttir/, rows.tsv.
+# autotune_records/, ir/, ttir/, rows.tsv.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # ============================== config ==============================
 # Every setting can be overridden by its environment variable; see README.
@@ -18,7 +19,7 @@ OP_FILE="${OP_FILE:-mm}"
 # Upstream repo under test: FlagGems (package flag_gems, the default) or
 # FlagGems-vllm (package flaggems_vllm). The default is the FlagGems checkout
 # next to this repo, or FLAGGEMS_MAIN_DIR if set (the same one run_batch.py uses).
-FLAGGEMS_DIR="${FLAGGEMS_DIR:-${FLAGGEMS_MAIN_DIR:-$(dirname "$SCRIPT_DIR")/FlagGems}}"
+FLAGGEMS_DIR="${FLAGGEMS_DIR:-${FLAGGEMS_MAIN_DIR:-$(dirname "$ROOT_DIR")/FlagGems}}"
 
 # Shape set, top-level keys = op_name (or Benchmark class name). Unset: replay
 # reuses the replayed run's archived shapes.yaml (same shapes on both sides),
@@ -43,13 +44,13 @@ FLAGGEMS_PERF_COLOR="${FLAGGEMS_PERF_COLOR:-}"
 
 # Plugin roles: docs/design.md. Comment a line out to disable that plugin.
 PLUGINS=(
-  -p _parallel_warmup_plugin
-  -p _seed_plugin
-  -p _shape_override_plugin
-  -p _autotune_record_plugin
-  -p _cudagraph_plugin
-  -p _pretty_report_plugin
-  -p _ir_dump_plugin
+  -p zl_bench.plugins.parallel_warmup
+  -p zl_bench.plugins.seed
+  -p zl_bench.plugins.shape_override
+  -p zl_bench.plugins.autotune_record
+  -p zl_bench.plugins.graph_timing
+  -p zl_bench.plugins.pretty_report
+  -p zl_bench.plugins.ir_dump
 )
 
 # ============================== run ==============================
@@ -72,7 +73,7 @@ if [[ -z "$SHAPE_FILE" ]]; then
   if [[ -n "$REPLAY_FROM" && -f "$REPLAY_FROM/shapes.yaml" ]]; then
     SHAPE_FILE="$REPLAY_FROM/shapes.yaml"
   else
-    SHAPE_FILE="$SCRIPT_DIR/shape/all_ops_multi.yaml"
+    SHAPE_FILE="$ROOT_DIR/shape/all_ops_multi.yaml"
   fi
 fi
 TEST_PATH="$FLAGGEMS_DIR/benchmark/test_${OP_FILE}.py"
@@ -85,8 +86,8 @@ TEST_PATH="$FLAGGEMS_DIR/benchmark/test_${OP_FILE}.py"
 if [[ -n "${OUT_DIR:-}" ]]; then
   mkdir -p "$OUT_DIR"
 else
-  mkdir -p "$SCRIPT_DIR/runs"
-  BASE="$SCRIPT_DIR/runs/${OP}_$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$ROOT_DIR/runs"
+  BASE="$ROOT_DIR/runs/${OP}_$(date +%Y%m%d-%H%M%S)"
   OUT_DIR="$BASE"
   n=1
   until mkdir "$OUT_DIR" 2>/dev/null; do
@@ -111,7 +112,7 @@ else
   PYTEST_COLOR=()
 fi
 
-export PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONPATH="$ROOT_DIR${PYTHONPATH:+:$PYTHONPATH}"
 export FLAGGEMS_PERF_CURRENT_OP="$OP"
 export PYTHONUNBUFFERED=1
 
@@ -138,7 +139,7 @@ fi
 # the run gets the set as its repo sees it. A set without scopes is copied as it is.
 # What it prints (a warning about a key, or why it failed) goes to run.log too: under
 # run_batch.py the log is all that is kept of a run.
-if ! shape_note="$(python "$SCRIPT_DIR/shape_set.py" resolve "$SHAPE_FILE" "$FLAGGEMS_DIR" "$OUT_DIR/shapes.yaml" 2>&1)"; then
+if ! shape_note="$(python -m zl_bench.tools.shape_set resolve "$SHAPE_FILE" "$FLAGGEMS_DIR" "$OUT_DIR/shapes.yaml" 2>&1)"; then
   echo "!!! cannot prepare the shape set $SHAPE_FILE: $shape_note" | tee "$LOG_FILE" >&2
   exit 2
 fi
@@ -146,14 +147,14 @@ SHAPE_SOURCE="$SHAPE_FILE"
 SHAPE_FILE="$OUT_DIR/shapes.yaml"
 # A reused OUT_DIR (run_batch.py retries into the same dir) must not keep the IR
 # of the earlier run next to this run's log.
-rm -rf "$OUT_DIR/ttgir" "$OUT_DIR/ttir" "$OUT_DIR/rows.tsv"
+rm -rf "$OUT_DIR/ir" "$OUT_DIR/ttgir" "$OUT_DIR/ttir" "$OUT_DIR/rows.tsv"
 
 status=0
 {
   echo "${C_BOLD}>>> op=$OP  mode=$MODE_DESC  USE_FLAGTUNE=$USE_FLAGTUNE${C_RESET}"
   # The op as run_batch.py and ab_run.py select it; ir_gate.py reads it here to name
   # the op of a single-op record in the op lists it writes.
-  echo "${C_DIM}>>> spec=$(python "$SCRIPT_DIR/shape_set.py" label "$FLAGGEMS_DIR"):$OP@$OP_FILE${C_RESET}"
+  echo "${C_DIM}>>> spec=$(python -m zl_bench.tools.shape_set label "$FLAGGEMS_DIR"):$OP@$OP_FILE${C_RESET}"
   echo "${C_DIM}>>> out=$OUT_DIR  shapes=$SHAPE_SOURCE${C_RESET}"
   [[ -n "$shape_note" ]] && echo "${C_YELLOW}>>> $shape_note${C_RESET}"
   # Log the compiler and the operator repo under test and the switches that
@@ -169,7 +170,7 @@ status=0
 
   # A private Triton cache per run, deleted afterwards: compilation is
   # reproducible and the IR dump only holds this run's variants
-  # (_ir_dump_plugin writes ttgir/ and ttir/ at exit).
+  # (ir_dump writes ir/ and ttir/ at exit).
   CACHE_DIR="$OUT_DIR/.triton_cache"
   rm -rf "$CACHE_DIR"; mkdir -p "$CACHE_DIR"
   status=0

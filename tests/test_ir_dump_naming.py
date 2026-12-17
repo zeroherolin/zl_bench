@@ -1,5 +1,7 @@
-import _binary_id
-import _ir_dump_plugin as dump
+import json
+
+from zl_bench import binary_id
+from zl_bench.plugins import ir_dump as dump
 
 
 def test_abbrev_and_fmt_value():
@@ -68,7 +70,7 @@ def test_rows_tsv_carries_the_binaries_the_row_ran(tmp_path, monkeypatch):
     rows = [line.split("\t") for line in (tmp_path / "rows.tsv").read_text().splitlines()[1:]]
     launch = {"shared": 1024, "num_warps": 4}
     assert rows[0][4] == "H1,H2"
-    assert rows[0][6] == ",".join(_binary_id.fingerprint("softmax_kernel", cubin, launch)
+    assert rows[0][6] == ",".join(binary_id.fingerprint("softmax_kernel", cubin, launch)
                                   for cubin in (b"\x7fELF-binary", b"\x7fELF-other"))
     assert rows[1][6] == "?"  # H3 is not in the cache: unknown, not a failed dump
 
@@ -103,7 +105,7 @@ def test_nested_shape_keeps_its_dims_apart():
 def test_dump_replaces_the_ir_of_an_earlier_attempt(tmp_path, monkeypatch):
     # run_batch.py retries into the same run dir; the first attempt's files must not
     # pass for variants of the attempt that produced the result
-    stale = tmp_path / "ttgir" / "4x4" / "old_kernel" / "w4s3.ttgir"
+    stale = tmp_path / "ir" / "4x4" / "old_kernel" / "w4s3.ttgir"
     stale.parent.mkdir(parents=True)
     stale.write_text("module")
     (tmp_path / "ttir" / "OLDHASH").mkdir(parents=True)
@@ -112,7 +114,7 @@ def test_dump_replaces_the_ir_of_an_earlier_attempt(tmp_path, monkeypatch):
     monkeypatch.setattr(dump, "_tables", [])
     dump._dump_ir_guarded(str(cache), str(tmp_path))
     assert not stale.exists() and not (tmp_path / "ttir" / "OLDHASH").exists()
-    assert (tmp_path / "ttgir" / "index.tsv").is_file() and (tmp_path / "rows.tsv").is_file()
+    assert (tmp_path / "ir" / "index.tsv").is_file() and (tmp_path / "rows.tsv").is_file()
 
 
 def test_long_label_fits_a_directory_name_and_stays_distinct():
@@ -167,7 +169,7 @@ class _Bench:
 
 def _labels(monkeypatch, bench):
     """The label in force while each input of the benchmark is measured."""
-    monkeypatch.setattr(dump._shape_scope, "listener", dump._on_shape)
+    monkeypatch.setattr(dump.shape_scope, "listener", dump._on_shape)
     return [(item, dump._current_shape) for item in bench.inputs()]
 
 
@@ -207,10 +209,10 @@ def test_inputs_of_an_iterator_that_walks_no_shapes_are_numbered(monkeypatch):
 
 
 def test_the_yaml_shapes_of_a_redirected_iterator_label_its_inputs(monkeypatch):
-    # _shape_override_plugin feeds the yaml shapes to an iterator that reads none; the
+    # shape_override feeds the yaml shapes to an iterator that reads none; the
     # benchmark's own self.shapes are then not what is measured
     def redirected(bench):
-        for shape in dump._shape_scope.walk([(8, 8), (9, 9)]):
+        for shape in dump.shape_scope.walk([(8, 8), (9, 9)]):
             yield shape
 
     assert [lab for _, lab in _labels(monkeypatch, _Bench([(1, 1)], redirected))] == ["8x8", "9x9"]
@@ -224,7 +226,7 @@ def test_the_benchmark_gets_its_own_shapes_back(monkeypatch):
             assert bench.shapes == [(2, 3), (4, 5)] and bench.shapes + [1] == [(2, 3), (4, 5), 1]
             yield shape
 
-    monkeypatch.setattr(dump._shape_scope, "listener", dump._on_shape)
+    monkeypatch.setattr(dump.shape_scope, "listener", dump._on_shape)
     shapes = [(2, 3), (4, 5)]
     bench = _Bench(shapes, looking)
     assert list(bench.inputs()) == shapes and bench.shapes is shapes
@@ -236,8 +238,8 @@ def test_the_benchmark_gets_its_own_shapes_back(monkeypatch):
 
 
 def test_without_the_ir_dump_a_walk_is_a_plain_iteration(monkeypatch):
-    monkeypatch.setattr(dump._shape_scope, "listener", None)
-    assert list(dump._shape_scope.walk([(1,), (2,)])) == [(1,), (2,)]
+    monkeypatch.setattr(dump.shape_scope, "listener", None)
+    assert list(dump.shape_scope.walk([(1,), (2,)])) == [(1,), (2,)]
 
 
 def _launch(monkeypatch, row):
@@ -256,8 +258,8 @@ def test_rows_say_whether_their_kernels_were_seen_in_the_timed_function(tmp_path
         monkeypatch.setattr(dump, name, dump.defaultdict(set))
     monkeypatch.setattr(dump, "_launches", {})
     monkeypatch.setattr(dump, "_tables", [("softmax", "torch.float16", [(0, "4x4"), (1, "8x8")])])
-    dump._timing_scope.timed(lambda: _launch(monkeypatch, 0))()  # inside do_bench's fn
-    _launch(monkeypatch, 1)  # no timed function: a run without _cudagraph_plugin
+    dump.timing_scope.timed(lambda: _launch(monkeypatch, 0))()  # inside do_bench's fn
+    _launch(monkeypatch, 1)  # no timed function: a run without the graph-timing plugin
     dump._write_rows(tmp_path / "rows.tsv")
     lines = (tmp_path / "rows.tsv").read_text().splitlines()[1:]
     assert [ln.split("\t")[3:6] for ln in lines] == [["4x4", "HASH", "timed"], ["8x8", "HASH", "row"]]
@@ -288,7 +290,7 @@ def _tracking(monkeypatch):
             data = {"function": name}
 
         if timed:
-            dump._timing_scope.timed(lambda: dump._launch_hook(Launch()))()
+            dump.timing_scope.timed(lambda: dump._launch_hook(Launch()))()
         else:
             dump._launch_hook(Launch())
 
@@ -343,3 +345,59 @@ def test_a_row_that_launched_nothing_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(dump, "_tables", [("op", "torch.float16", [(row._zl_row, "s")])])
     dump._write_rows(tmp_path / "rows.tsv", str(tmp_path))
     assert (tmp_path / "rows.tsv").read_text().splitlines()[1].split("\t")[4:] == ["", "row", "-"]
+
+
+def test_variant_layout_reads_the_backend_stage_order(tmp_path):
+    variant = tmp_path / "H_ASCEND"
+    variant.mkdir()
+    (variant / "kernel.ttir").write_text("module {}")
+    (variant / "kernel.ttadapter").write_text("module { ttadapter }")
+    (variant / "kernel.mlirbc").write_bytes(b"bc")
+    (variant / "kernel.bcmlir").write_text("module { bcmlir }")
+    (variant / "kernel.npubin").write_bytes(b"\x7fELF-binary")
+    (variant / "kernel.json").write_text('{"shared": 1, "num_warps": 4}')
+    (variant / "__constexprs.json").write_text(json.dumps({
+        "stages": ["ttir", "ttadapter", "mlirbc", "bcmlir", "npubin"]}))
+    side = dump._load_json(variant / "__constexprs.json")
+    stages, main, binary, files = dump._variant_layout(variant, "kernel", side)
+    assert stages == ["ttir", "ttadapter", "mlirbc", "bcmlir", "npubin"]
+    assert main == "ttadapter" and binary == "npubin"
+    assert files[main].name == "kernel.ttadapter"
+    assert dump._fingerprint(tmp_path, "H_ASCEND") == binary_id.fingerprint(
+        "kernel", b"\x7fELF-binary", {"shared": 1, "num_warps": 4})
+
+
+def test_variant_layout_falls_back_when_no_stage_list_is_recorded(tmp_path):
+    # hand-made / older cache without sidecar or group file
+    variant = tmp_path / "H_OLD"
+    variant.mkdir()
+    (variant / "kernel.ttgir").write_text("module {}")
+    (variant / "kernel.ttir").write_text("module {}")
+    (variant / "kernel.cubin").write_bytes(b"\x7fELF-cubin")
+    (variant / "kernel.json").write_text('{"shared": 0, "num_warps": 4}')
+    stages, main, binary, _files = dump._variant_layout(variant, "kernel", {})
+    assert stages == []
+    assert main == "ttgir" and binary == "cubin"
+
+
+def test_dump_ir_writes_the_backend_main_ir_and_ttir(tmp_path, monkeypatch):
+    cache = tmp_path / "cache"
+    variant = cache / "H_ASCEND"
+    variant.mkdir(parents=True)
+    (variant / "kernel.ttir").write_text("module {}")
+    (variant / "kernel.ttadapter").write_text("module { ttadapter }")
+    (variant / "kernel.npubin").write_bytes(b"\x7fELF-npubin")
+    (variant / "kernel.json").write_text(
+        '{"shared": 1, "num_warps": 4, "num_stages": 2, "hash": "H_ASCEND"}')
+    (variant / "__constexprs.json").write_text(json.dumps({
+        "stages": ["ttir", "ttadapter", "npubin"], "constexprs": {"BLOCK_M": 128},
+        "attrs": {}, "signature": {}}))
+    monkeypatch.setattr(dump, "_launches", {"H_ASCEND": {"4x4": [1, 0]}})
+    run_dir = tmp_path / "run"
+    dump._dump_ir(str(cache), str(run_dir))
+    files = list((run_dir / "ir" / "4x4" / "kernel").iterdir())
+    assert [p.name for p in files] == ["w4s2.ttadapter"]
+    index = (run_dir / "ir" / "index.tsv").read_text()
+    assert "w4s2.ttadapter" in index and "H_ASCEND" in index
+    assert (run_dir / "ttir" / "H_ASCEND" / "kernel.ttir").is_file()
+    assert (run_dir / "ttir" / "H_ASCEND" / "kernel.json").is_file()

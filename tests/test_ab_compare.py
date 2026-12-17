@@ -3,8 +3,7 @@ import json
 
 import pytest
 
-import ab_compare
-import ab_stats
+from zl_bench.tools import ab_compare, ab_stats
 
 HEADER = "Operator: softmax  (dtype=torch.bfloat16, mode=kernel, level=core)\n"
 

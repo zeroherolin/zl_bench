@@ -1,7 +1,7 @@
 from types import SimpleNamespace
 
-import _pretty_report_plugin as pretty
-import batch_summary
+from zl_bench.plugins import pretty_report as pretty
+from zl_bench.tools import batch_summary
 
 
 def _metrics(latency, **kw):

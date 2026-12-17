@@ -1,4 +1,4 @@
-import batch_summary
+from zl_bench.tools import batch_summary
 
 PRETTY_LOG = """\
 Operator: softmax  (dtype=torch.bfloat16, mode=kernel, level=core)
@@ -64,7 +64,7 @@ def test_skipped_count_reads_the_summary_line_wherever_it_is():
 def test_marker_notes():
     text = ("BENCHMARK_DIRECT_NO_CUDAGRAPH op=x phase=capture\n" * 2
             + "AUTOTUNE_REPLAY_FALLBACK reason=key_missing\n")
-    assert batch_summary.marker_notes(text) == "no_cudagraph_rows=2;replay_fallback=1"
+    assert batch_summary.marker_notes(text) == "no_graph_rows=2;replay_fallback=1"
     assert batch_summary.marker_notes("") == ""
 
 
@@ -73,5 +73,11 @@ def test_marker_notes_flag_what_makes_a_run_misleading():
     text = ("[shape-override-plugin] SHAPE_KEYS_UNUSED mm has no entry -- ...\n"
             "[ir-dump-plugin] IR_DUMP_FAILED /runs/x: ...\n"
             "CUDAGRAPH_OOM_RETRY op=mm calls_per_graph=1\n")
-    assert batch_summary.marker_notes(text) == "cudagraph_oom_retry=1;shape_keys_unused;ir_dump_failed"
+    assert batch_summary.marker_notes(text) == "graph_oom_retry=1;shape_keys_unused;ir_dump_failed"
     assert batch_summary.marker_notes("[ir-dump-plugin] ROWS_TSV_FAILED /runs/x") == "ir_dump_failed"
+
+
+def test_marker_notes_accept_the_backend_neutral_graph_markers():
+    text = ("BENCHMARK_DIRECT_NO_GRAPH op=x phase=capture\n"
+            "GRAPH_OOM_RETRY op=mm calls_per_graph=1\n")
+    assert batch_summary.marker_notes(text) == "no_graph_rows=1;graph_oom_retry=1"

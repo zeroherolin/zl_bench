@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Collect the results of a run_batch.py batch dir into summary.csv.
 
-The source is each op's run.log (ANSI-stripped by run_pytest.sh):
+The source is each op's run.log (ANSI-stripped by scripts/run_pytest.sh):
 - each table title `Operator: <op_name> (dtype=..., mode=..., level=...)`,
-  in both the _pretty_report_plugin and the upstream format;
+  in both the pretty_report and the upstream format;
 - each SUCCESS/FAILED/SKIPPED row: status, then the first three numeric columns are
   torch_lat / gems_lat / speedup (extra columns such as tflops/gbps go to
   extra_metrics), the rest is size_detail;
 - merged with ops_status.csv from run_batch.py (per-op status and notes).
 
-Standalone use: python batch_summary.py runs/batch_xxx [-o summary.csv]
+Standalone use: python -m zl_bench.tools.batch_summary runs/batch_xxx [-o summary.csv]
 """
 
 from __future__ import annotations
@@ -40,9 +40,9 @@ PYTEST_SUMMARY_RE = re.compile(r"^=+ (.*\bin [0-9.]+s\b.*) =+$", re.M)
 # Markers the plugins print into run.log, as (note for ops_status.csv, pattern). A note
 # with a count reads name=<n>; the others say that the marker occurred at all.
 COUNTED_MARKERS = (
-    ("no_cudagraph_rows", re.compile(r"BENCHMARK_DIRECT_NO_CUDAGRAPH\b")),
+    ("no_graph_rows", re.compile(r"BENCHMARK_DIRECT_NO_(?:CUDAGRAPH|GRAPH)\b")),
     ("replay_fallback", re.compile(r"AUTOTUNE_REPLAY_FALLBACK\b")),
-    ("cudagraph_oom_retry", re.compile(r"CUDAGRAPH_OOM_RETRY\b")),
+    ("graph_oom_retry", re.compile(r"(?:CUDAGRAPH|GRAPH)_OOM_RETRY\b")),
 )
 FLAG_MARKERS = (
     ("shape_keys_unused", re.compile(r"SHAPE_KEYS_UNUSED\b")),

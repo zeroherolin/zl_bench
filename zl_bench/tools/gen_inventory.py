@@ -4,12 +4,12 @@
 Statically scans test_*.py under each FlagGems repo's benchmark/ (skipping
 deprecated/ and framework harness files), including test_-prefixed subdirs
 such as test_FLA/ (op_file keeps the relative path minus prefix and suffix, so
-run_pytest.sh's `benchmark/test_${OP_FILE}.py` still resolves; paths without
+scripts/run_pytest.sh's `benchmark/test_${OP_FILE}.py` still resolves; paths without
 the test_ prefix, e.g. models_benchmark/, are out of scope):
 
 - one inventory row per module-level test_* function: op (function name minus
-  test_, run_pytest.sh's OP) and op_file (file name minus test_ and .py,
-  run_pytest.sh's OP_FILE);
+  test_, scripts/run_pytest.sh's OP) and op_file (file name minus test_ and .py,
+  scripts/run_pytest.sh's OP_FILE);
 - marked_skip: the function carries an unconditional pytest.mark.skip, so it
   always SKIPs and the batch drops it by default;
 - op_names: the op_names a test can construct: op_name= keyword arguments,
@@ -26,10 +26,10 @@ Outputs:
   matching no upstream op_name move to <name>.unmatched.yaml next to it
 
 Examples (scanning the two repos in REPOS by default):
-  python gen_inventory.py --verify-collect
+  python -m zl_bench.tools.gen_inventory --verify-collect
   # single-shape set: --one-shape keeps one shape for keys taken from core_shapes
-  python gen_inventory.py --refresh-shapes shape/all_ops_single.yaml --one-shape
-  python gen_inventory.py --refresh-shapes shape/all_ops_multi.yaml
+  python -m zl_bench.tools.gen_inventory --refresh-shapes shape/all_ops_single.yaml --one-shape
+  python -m zl_bench.tools.gen_inventory --refresh-shapes shape/all_ops_multi.yaml
 """
 
 from __future__ import annotations
@@ -45,9 +45,9 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
-from shape_set import SCOPE, dump_shapes, resolve, split_key
+from .shape_set import REPOS as SHAPE_REPOS, SCOPE, VENDORS, dump_shapes, resolve, split_key
 
-ZL_BENCH = Path(__file__).resolve().parent
+ZL_BENCH = Path(__file__).resolve().parents[2]
 OPS_DIR = ZL_BENCH / "ops"
 
 # Repo label -> checkout. The label is the inventory's repo column and
@@ -386,15 +386,38 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
     core_keys = {k for _, m in core_maps for k in m}
     names = names_by_repo or {}
 
+    def _scope_parts(scope):
+        return tuple(p for p in str(scope).split("@") if p)
+
+    def _valid_scope(scope) -> bool:
+        if scope is None:
+            return True
+        parts = _scope_parts(scope)
+        return bool(parts) and all(p in REPOS or p in VENDORS for p in parts)
+
     def valid(key) -> bool:
         scope, name = split_key(key)
         if scope is None:
             return name in valid_op_names
-        return scope in core and (name in names.get(scope, valid_op_names) or name in core[scope])
+        if not _valid_scope(scope):
+            return False
+        parts = _scope_parts(scope)
+        repo_parts = [p for p in parts if p in REPOS]
+        if len(repo_parts) == 1:
+            r = repo_parts[0]
+            return r in core and (name in names.get(r, valid_op_names) or name in core[r])
+        return (name in valid_op_names or name in core_keys
+                or any(name in names.get(r, ()) for r in REPOS))
 
     def from_core(key) -> bool:
         scope, name = split_key(key)
-        return name in core_keys if scope is None else name in core.get(scope, ())
+        if scope is None:
+            return name in core_keys
+        parts = _scope_parts(scope)
+        repo_parts = [p for p in parts if p in REPOS]
+        if len(parts) == 1 and len(repo_parts) == 1:
+            return name in core.get(repo_parts[0], ())
+        return False
 
     kept = {k: v for k, v in data.items() if valid(k)}
     dropped = {k: v for k, v in data.items() if not valid(k) and not from_core(k)}
@@ -425,8 +448,9 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
     header = ("# Maintained by gen_inventory.py --refresh-shapes.\n"
               "# Top-level keys: FlagGems op_name or Benchmark class name (upstream's\n"
               "# fallback chain); ops with neither use their base-class DEFAULT_SHAPES.\n"
-              "# A key `<repo>:<name>` applies to that repo only (main = FlagGems, vllm =\n"
-              "# FlagGems-vllm) and beats the plain key there; see shape_set.py.\n"
+              "# A key may be scoped to a repo (`vllm:<name>`), a vendor\n"
+              "# (`ascend:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <\n"
+              "# repo < vendor < repo@vendor; see shape_set.py.\n"
               "# Keys other than the curated ones come from upstream core_shapes.yaml"
               + (" (one shape kept)" if one_shape else "") + ".\n")
     path.write_text(header + dump_shapes(kept))
@@ -441,7 +465,7 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
         print(f"[gen] shapes: all {len(kept)} keys valid")
     scoped = sorted(k for k in kept if split_key(k)[0] is not None)
     if scoped:
-        print(f"[gen] shapes: {len(scoped)} key(s) apply to one repo only: {', '.join(scoped)}")
+        print(f"[gen] shapes: {len(scoped)} key(s) are scoped: {', '.join(scoped)}")
     # Coverage note: op_names without an entry run upstream's default shapes.
     uncovered = valid_op_names - {split_key(k)[1] for k in kept}
     print(f"[gen] shapes: {len(uncovered)} of {len(valid_op_names)} upstream op_names "
@@ -467,7 +491,7 @@ def hardcoded_shape_users(repos: List[Tuple[str, Path]]) -> Dict[str, Set[str]]:
     """{Benchmark class that hardcodes its shapes: the op_names it is created with}.
 
     Such a class overrides set_shapes() without calling the base class, so it reads no
-    key of its own accord: _shape_override_plugin feeds it the entry of its op_name,
+    key of its own accord: shape_override feeds it the entry of its op_name,
     and without one it runs its whole hardcoded list. The op_names are the op_name=
     keywords of the calls to the class, over both repos (they share most classes but
     not always the op_name).
@@ -537,15 +561,25 @@ def check_shapes(paths: Sequence[Path], valid_op_names: Set[str], repos: List[Tu
             print(f"[gen] check-shapes: {path} is not a mapping of op_name -> entry; skipped")
             problems += 1
             continue
-        # A key may be scoped to one repo, `<repo>:<name>` (shape_set.py).
+        # A key may be scoped to a repo, a vendor or both (shape_set.py).
         keys = [split_key(k) for k in entries]
-        scopes = set(REPOS) | {label for label, _ in repos}
+        scopes = set(SHAPE_REPOS) | set(VENDORS) | {label for label, _ in repos}
+        def _scope_valid(scope):
+            if scope is None:
+                return True
+            parts = [p for p in str(scope).split("@") if p]
+            return bool(parts) and all(p in scopes for p in parts)
         stale = sorted(str(k) for k, (scope, name) in zip(entries, keys, strict=True)
-                       if name not in known or (scope is not None and scope not in scopes))
+                       if name not in known or not _scope_valid(scope))
         detail = ": " + ", ".join(stale[:10]) + (" ..." if len(stale) > 10 else "") if stale else ""
         print(f"[gen] check-shapes: {path} {len(entries)} keys, {len(stale)} stale{detail}")
         problems += len(stale)
-        views = {label: resolve(entries, label) for label in {r["repo"] for r in tests}}
+        def _view(entries, label):
+            view = dict(resolve(entries, label))
+            for vendor in VENDORS:
+                view.update(resolve(entries, label, vendor))
+            return view
+        views = {label: _view(entries, label) for label in {r["repo"] for r in tests}}
         for row in tests:
             view = views[row["repo"]]
             names = [n for n in row.get("op_names", "").split(";") if n]

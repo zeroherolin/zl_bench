@@ -4,3 +4,6 @@ __pycache__/
 runs/
 # stale keys moved out by gen_inventory.py --refresh-shapes, pending review
 *.unmatched.yaml
+*.egg-info/
+build/
+dist/

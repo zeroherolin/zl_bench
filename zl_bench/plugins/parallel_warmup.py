@@ -1,22 +1,22 @@
-"""pytest plugin: cut wall time by doing the autotune sweep on N GPUs in parallel.
+"""pytest plugin: cut wall time by doing the autotune sweep on N devices in parallel.
 
 Why: for shape-heavy ops the sweep dominates, not the measurement. Measured on
 a marlin MoE entry with dozens of shapes: 3755s total, of which the summed kernel
-time is 49ms; ttgir/index.tsv holds 2858 compiled variants, 2645 of them `sweep
+time is 49ms; ir/index.tsv holds 2858 compiled variants, 2645 of them `sweep
 loser`. Replaying the same configs (pinned, no sweep) takes 196s. The
 sweep is ~19x the measurement, so that is the part worth parallelizing.
 
-What this does NOT parallelize: the measurement. N processes hammering N GPUs of
-one box couple through the power/thermal budget, so per-card latency gets dragged
-by whatever the neighbours are doing, by an amount that does not reproduce. This
-plugin only parallelizes "decide which config wins", then hands the configs to
-the normal single-process single-GPU path, which times things exactly as it would
-without the plugin.
+What this does NOT parallelize: the measurement. N processes hammering N devices
+of one box couple through the power/thermal budget, so per-device latency gets
+dragged by whatever the neighbours are doing, by an amount that does not
+reproduce. This plugin only parallelizes "decide which config wins", then hands
+the configs to the normal single-process single-device path, which times things
+exactly as it would without the plugin.
 
 Enable with PARALLEL_WARMUP_GPUS=<N>; unset (or <2) makes the plugin a no-op, so
-`-p _parallel_warmup_plugin` can stay in the plugin list permanently. Every entry of
-the shape set is split between the GPUs, so the benchmark is covered whichever entry
-it reads (its op_name, which need not be the test's name, or a class-name key).
+`-p parallel_warmup` can stay in the plugin list permanently. Every entry of
+the shape set is split between the devices, so the benchmark is covered whichever
+entry it reads (its op_name, which need not be the test's name, or a class-name key).
 
 No new output structure: the merged configs land in the run's own
 autotune_records/<op>.json — the same path record mode writes and REPLAY_FROM
@@ -63,34 +63,27 @@ def _requested_gpus() -> int:
         return 0  # the documented way to turn it off
     if want < 2:
         # asked for and not given: say so, or the run just takes as long as before
-        from _term_style import tag
-        print(f"{tag('[parallel-warmup-plugin]')} {_GPUS_ENV}={raw!r} is not a GPU count of 2 or "
+        from ..term_style import tag
+        print(f"{tag('[parallel-warmup-plugin]')} {_GPUS_ENV}={raw!r} is not a device count of 2 or "
               "more; sweeping serially", flush=True)
         return 0
-    try:
-        import torch
-        have = torch.cuda.device_count()
-    except Exception:
-        return 0
+    from .. import backends
+    have = backends.current().device_count()
     return max(0, min(want, have))
 
 
 def _visible_devices() -> List[str]:
     """The device ids a shard may be pinned to, in parent-visible order.
 
-    Must respect an inherited CUDA_VISIBLE_DEVICES: writing a bare shard index
-    into the child would re-interpret it as an absolute id, so a caller who
-    picked idle cards (CUDA_VISIBLE_DEVICES=5,6) would silently get cards 0,1 —
-    exactly the busy-GPU case the caller was avoiding.
+    Must respect the backend's inherited visibility variables (for NVIDIA
+    CUDA_VISIBLE_DEVICES, for Ascend ASCEND_RT_VISIBLE_DEVICES, ...): writing
+    a bare shard index into the child would re-interpret it as an absolute id,
+    so a caller who picked idle devices (CUDA_VISIBLE_DEVICES=5,6) would
+    silently get devices 0,1 — exactly the busy-device case the caller was
+    avoiding.
     """
-    raw = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-    if raw:
-        return [d.strip() for d in raw.split(",") if d.strip()]
-    try:
-        import torch
-        return [str(i) for i in range(torch.cuda.device_count())]
-    except Exception:
-        return []
+    from .. import backends
+    return backends.current().visible_devices()
 
 
 def _read_shape_yaml(path: str) -> Dict[str, Any]:
@@ -137,10 +130,10 @@ def _shard_entries(entries: Dict[str, Any], n: int) -> List[Dict[str, Any]]:
 
 def _spawn(shards: List[Dict[str, Any]], scratch: Path, argv: List[str], devices: List[str]
            ) -> Tuple[List[Path], List[int]]:
-    """One subprocess per shard, each pinned to its own GPU.
+    """One subprocess per shard, each pinned to its own device.
 
-    Subprocesses rather than pytest-xdist: importing FlagGems initializes a
-    CUDA context (its vendor probe queries torch.cuda device properties), which
+    Subprocesses rather than pytest-xdist: importing FlagGems initializes an
+    accelerator context (its vendor probe queries device properties), which
     does not survive fork-based parallelism.
     """
     import yaml
@@ -168,8 +161,9 @@ def _spawn(shards: List[Dict[str, Any]], scratch: Path, argv: List[str], devices
             child_argv.append(a)
         child_argv += ["--shape_file", str(w / "shapes.yaml")]
 
+        from .. import backends
         env = dict(os.environ)
-        env["CUDA_VISIBLE_DEVICES"] = devices[i]
+        env.update(backends.current().pin_env(devices[i]))
         env[_WORKER_ENV] = "1"                    # stops recursion
         env[_RECORD_DIR_ENV] = str(rec)           # shard records its own picks
         env.pop(_REPLAY_DIR_ENV, None)            # a shard must sweep
@@ -188,7 +182,7 @@ def _spawn(shards: List[Dict[str, Any]], scratch: Path, argv: List[str], devices
         for _, p, _log in procs:
             p.wait()
     except BaseException:
-        # Ctrl-C (or anything else) must not leave N children holding GPUs:
+        # Ctrl-C (or anything else) must not leave N children holding devices:
         # terminate, then reap, then let the exception continue.
         for _, p, _log in procs:
             if p.poll() is None:
@@ -236,13 +230,13 @@ def _merge(recs: List[Path], op: str) -> Tuple[Dict[str, Any], int, int]:
 
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config):
-    """Do the parallel sweep here, before _autotune_record_plugin configures.
+    """Do the parallel sweep here, before autotune_record configures.
 
     That plugin decides record-vs-replay and patches Autotuner.run inside its own
     pytest_configure, so the swap to replay has to be in place before it runs —
     hence tryfirst. Ordering within the -p list is not relied upon.
     """
-    from _term_style import tag
+    from ..term_style import tag
     gpus = _requested_gpus()
     if not gpus:
         return
@@ -268,18 +262,18 @@ def pytest_configure(config):
     if most < 2:
         # e.g. the single-shape set: every entry would go to the first shard whole
         print(f"{tag('[parallel-warmup-plugin]')} no entry of the shape set has two shapes "
-              "to split between GPUs; sweeping serially", flush=True)
+              "to split between devices; sweeping serially", flush=True)
         return
 
     devices = _visible_devices()
     if len(devices) < 2:
         print(f"{tag('[parallel-warmup-plugin]')} only {len(devices)} visible "
-              "GPU(s); nothing to parallelize, skipping", flush=True)
+              "device(s); nothing to parallelize, skipping", flush=True)
         return
 
     shards = _shard_entries(entries, min(gpus, most, len(devices)))
     scratch = Path(tempfile.mkdtemp(prefix=f"warmup_{op}_"))
-    print(f"{tag('[parallel-warmup-plugin]')} sweeping on {len(shards)} GPUs: every entry of "
+    print(f"{tag('[parallel-warmup-plugin]')} sweeping on {len(shards)} devices: every entry of "
           f"the shape set is split between them (up to {most} shapes); this phase's "
           "latency is discarded, only configs are kept", flush=True)
 
@@ -313,7 +307,7 @@ def pytest_configure(config):
 
         msg = (f"{tag('[parallel-warmup-plugin]')} sweep done in {elapsed:.0f}s: "
                f"{len(merged)} kernels / {total} configs -> {out / f'{op}.json'}; "
-               "measurement continues serially on one GPU")
+               "measurement continues serially on one device")
         if bad:
             msg += f" (WARNING shard(s) {bad} exited non-zero; missing keys will "
             msg += "fall back to live autotune)"

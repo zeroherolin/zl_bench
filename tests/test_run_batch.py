@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-import run_batch
+from zl_bench.tools import run_batch
 
 
 def _row(repo, op, op_file, collected="yes", marked_skip=""):

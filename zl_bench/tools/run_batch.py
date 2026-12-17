@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Batch driver: run run_pytest.sh once per op from the inventory, sharded across GPUs.
+"""Batch driver: run scripts/run_pytest.sh once per op from the inventory, sharded across GPUs.
 
-Each op runs in its own subprocess (a CUDA crash only loses that op) with its
+Each op runs in its own subprocess (a device crash only loses that op) with its
 own output dir <batch>/<repo>/<op>/, laid out exactly like a single-op
-run_pytest.sh run (run.log / shapes.yaml / autotune_records / ttgir / ttir /
+scripts/run_pytest.sh run (run.log / shapes.yaml / autotune_records / ir / ttir /
 rows.tsv).
 This layer only orchestrates:
 
@@ -21,10 +21,12 @@ This layer only orchestrates:
   only, so FAIL/TIMEOUT rerun) and keeps their rows of ops_status.csv;
 - replay: --replay-root points at an earlier batch dir and passes
   REPLAY_FROM=<root>/<repo>/<op> per op, same semantics as single-op replay;
-- idle GPUs: before each op starts, nvidia-smi must show no other process on
-  its GPU (--busy-gpu wait, the default; warn or ignore to relax it), since a
-  neighbour on the same GPU skews both the timing and the autotune choices.
-  GPU numbers follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
+- idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA)
+  must show no other process on its device (--busy-gpu wait, the default;
+  warn or ignore to relax it), since a neighbour on the same device skews both
+  the timing and the autotune choices. Other vendors have no idle probe yet:
+  the check is skipped with one warning. NVIDIA device numbers follow
+  nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 
 Outputs: <batch>/ops_status.csv (one row per op the batch dir holds, also those
 an earlier invocation ran) and summary.csv (one row per result-table row,
@@ -32,13 +34,13 @@ written by batch_summary.py).
 
 Examples:
   # Full screen (every collectable op of both repos, minus marked_skip and dismiss)
-  python run_batch.py --all --gpus 0,1,2,3,4,5,6,7 --dtypes bfloat16
+  python -m zl_bench.tools.run_batch --all --gpus 0,1,2,3,4,5,6,7 --dtypes bfloat16
 
   # A subset (repo prefix defaults to main; @op_file disambiguates duplicates)
-  python run_batch.py --ops softmax vllm:fused_marlin_moe_w4a16_mxfp4 nextafter_@nextafter_
+  python -m zl_bench.tools.run_batch --ops softmax vllm:fused_marlin_moe_w4a16_mxfp4 nextafter_@nextafter_
 
   # Re-measure with pinned configs (same semantics as single-op REPLAY_FROM)
-  python run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
+  python -m zl_bench.tools.run_batch --ops-file my_ops.txt --replay-root runs/batch_xxx
 """
 
 from __future__ import annotations
@@ -58,8 +60,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
-import batch_summary
-from gen_inventory import OPS_DIR, REPOS, ZL_BENCH
+from .. import backends
+from . import batch_summary
+from .gen_inventory import OPS_DIR, REPOS, ZL_BENCH
 
 DEFAULT_SHAPE_FILE = ZL_BENCH / "shape" / "all_ops_single.yaml"
 LOG = "[batch]"
@@ -114,7 +117,7 @@ def load_inventory() -> Dict[str, List[Dict[str, str]]]:
             with path.open(newline="") as f:
                 inv[label] = list(csv.DictReader(f))
     if not inv:
-        raise SystemExit(f"{LOG} no ops/inventory_*.csv; run gen_inventory.py first")
+        raise SystemExit(f"{LOG} no ops/inventory_*.csv; run zl_bench.tools.gen_inventory first")
     return inv
 
 
@@ -251,24 +254,28 @@ def parse_env(pairs: Optional[Sequence[str]]) -> Dict[str, str]:
 
 # ---------------- GPUs ----------------
 
-def visible_gpus(arg: Optional[str]) -> List[str]:
+def visible_gpus(arg: Optional[str], backend=None) -> List[str]:
     if arg:
         return [g.strip() for g in arg.split(",") if g.strip()]
-    env = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
-    if env:
-        return [g.strip() for g in env.split(",") if g.strip()]
-    try:
-        out = subprocess.run(["nvidia-smi", "--list-gpus"], text=True,
-                             capture_output=True, timeout=30).stdout
-        n = sum(1 for line in out.splitlines() if line.startswith("GPU "))
-        if n:
-            return [str(i) for i in range(n)]
-    except Exception:
-        pass
+    b = backend or backends.current()
+    devices = b.visible_devices()
+    if devices:
+        return devices
+    if b.vendor == "nvidia":
+        try:
+            out = subprocess.run(["nvidia-smi", "--list-gpus"], text=True,
+                                 capture_output=True, timeout=30).stdout
+            n = sum(1 for line in out.splitlines() if line.startswith("GPU "))
+            if n:
+                return [str(i) for i in range(n)]
+        except Exception:
+            pass
     return ["0"]
 
 
 def _smi(args: List[str]) -> Optional[str]:
+    if backends.current().vendor != "nvidia":
+        return None  # the idle probe currently exists for NVIDIA only
     try:
         return subprocess.run(["nvidia-smi", *args], text=True, capture_output=True,
                               timeout=30, check=True).stdout
@@ -330,17 +337,21 @@ def wait_for_idle_gpu(gpu: str, policy: str) -> str:
     if procs is None:
         if not _smi_missing_reported.is_set():
             _smi_missing_reported.set()
-            print(f"{LOG} warning: nvidia-smi cannot list GPU processes; not checking that "
-                  "GPUs are idle", flush=True)
+            b = backends.current()
+            tool = "nvidia-smi" if b.vendor == "nvidia" else (
+                b.query_cmd.split()[0] if b.query_cmd else "no device query tool")
+            print(f"{LOG} warning: {tool} cannot list device processes for {b.vendor}; "
+                  "not checking that devices are idle", flush=True)
         return ""
     if not procs:
         return ""
     if policy == "warn":
-        print(f"{LOG} warning: gpu{gpu} is in use by {'; '.join(procs)}; measuring anyway",
-              flush=True)
+        print(f"{LOG} warning: device {gpu} is in use by {'; '.join(procs)}; "
+              "measuring anyway", flush=True)
         return "gpu_busy"
     t0 = last = time.time()
-    print(f"{LOG} gpu{gpu} is in use by {'; '.join(procs)}; waiting for it to be idle", flush=True)
+    print(f"{LOG} device {gpu} is in use by {'; '.join(procs)}; waiting for it to be idle",
+          flush=True)
     while procs:
         if _stop.wait(BUSY_POLL_S):
             raise Interrupted
@@ -367,12 +378,14 @@ def _spawn(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
            dtypes: str) -> subprocess.Popen:
     env = os.environ.copy()
     # The batch arguments win: same-named variables from the caller's shell must
-    # not leak into run_pytest.sh. PARALLEL_WARMUP_GPUS: the batch already
+    # not leak into scripts/run_pytest.sh. PARALLEL_WARMUP_GPUS: the batch already
     # shards across GPUs, so no per-op parallelism.
     for key in ("PARALLEL_WARMUP_GPUS", "REPLAY_FROM", "SHAPE_FILE", "DTYPES"):
         env.pop(key, None)
-    # GPU numbers as nvidia-smi shows them, which the idle check relies on.
-    env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+    backend = backends.current()
+    if backend.vendor == "nvidia":
+        # Device numbers as nvidia-smi shows them, which the idle check relies on.
+        env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
     env.update(getattr(args, "env", None) or {})
     pythonpath = getattr(args, "pythonpath", None)
     if pythonpath:
@@ -382,12 +395,12 @@ def _spawn(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
         "OP_FILE": case.op_file,
         "FLAGGEMS_DIR": str(REPOS[case.repo]),
         "OUT_DIR": str(out_dir),
-        "CUDA_VISIBLE_DEVICES": gpu,
+        **backend.pin_env(gpu),
         "FLAGGEMS_PERF_COLOR": "never",
         "NO_COLOR": "1",
         "USE_FLAGTUNE": str(args.use_flagtune),
     })
-    if args.shape_file:  # unset under replay: run_pytest.sh reuses the A side's archive
+    if args.shape_file:  # unset under replay: scripts/run_pytest.sh reuses the A side's archive
         env["SHAPE_FILE"] = str(args.shape_file)
     if dtypes:
         env["DTYPES"] = dtypes
@@ -395,7 +408,7 @@ def _spawn(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
     if replay:
         env["REPLAY_FROM"] = str(replay)
     return subprocess.Popen(
-        ["bash", str(ZL_BENCH / "run_pytest.sh")],
+        ["bash", str(ZL_BENCH / "scripts" / "run_pytest.sh")],
         cwd=str(ZL_BENCH), env=env, start_new_session=True,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
@@ -420,7 +433,7 @@ def _signal_group(proc: subprocess.Popen, sig: int) -> None:
 
 def _group_alive(proc: subprocess.Popen) -> bool:
     """The run's process group still has a member. The leader's exit does not settle
-    it: bash dies on SIGTERM at once, while the python it started may be in a CUDA call
+    it: bash dies on SIGTERM at once, while the python it started may be in a device call
     that does not return for a while."""
     try:
         os.killpg(proc.pid, 0)
@@ -562,7 +575,7 @@ def _attempt(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
     try:
         rc, timed_out = _wait(_spawn(case, out_dir, gpu, args, dtypes), args.op_timeout)
     finally:
-        # run_pytest.sh deletes its Triton cache itself, unless it was killed (a
+        # scripts/run_pytest.sh deletes its Triton cache itself, unless it was killed (a
         # timeout, Ctrl-C): hundreds of MB per op would pile up in the batch dir.
         shutil.rmtree(out_dir / ".triton_cache", ignore_errors=True)
     if stopping():
@@ -701,7 +714,8 @@ def parse_args() -> argparse.Namespace:
 
     run = p.add_argument_group("execution")
     run.add_argument("--gpus", default=None,
-                     help="comma-separated GPU list (default: CUDA_VISIBLE_DEVICES or all)")
+                     help="comma-separated device list (default: the backend's "
+                          "visibility variable or all visible devices)")
     run.add_argument("--batch-dir", type=Path, default=None,
                      help="output dir (default runs/batch_<timestamp>; required with --resume)")
     run.add_argument("--op-timeout", type=int, default=1800,
@@ -756,7 +770,7 @@ def main() -> None:
     batch_dir.mkdir(parents=True, exist_ok=True)
 
     parts = {g: cs for g, cs in partition(cases, gpus).items() if cs}
-    print(f"{LOG} {len(cases)} ops -> {len(parts)} GPUs "
+    print(f"{LOG} {len(cases)} ops -> {len(parts)} devices "
           f"(shards: {[len(cs) for cs in parts.values()]})  out={batch_dir}")
     if args.replay_root:
         print(f"{LOG} replay mode: REPLAY_FROM={args.replay_root}/<repo>/<op>")
@@ -799,7 +813,7 @@ def main() -> None:
                 print(f"  ({len(results):>4}/{len(cases)})  {row['status']:<7} "
                       f"{row['elapsed_ms']:>8}ms  rows={row['rows_success']}/"
                       f"{row['rows_total']:<4} {case.repo}:{case.run_name:<{wname}} "
-                      f"[gpu{gpu}]"
+                      f"[dev{gpu}]"
                       + (f"  {row['notes']}" if row["notes"] else ""),
                       flush=True)
 

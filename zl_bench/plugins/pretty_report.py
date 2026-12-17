@@ -13,15 +13,15 @@ tensors and ~400 chars per row, ~90% of it identical across rows. This plugin:
 - keeps the literal status words and upstream column titles, so run.log greps
   and __str__-wrapping hooks (vllm column renames) still work.
 
-Color only reaches the live terminal: run_pytest.sh strips ANSI from run.log,
-and _term_style disables color for non-tty stdout unless forced.
+Color only reaches the live terminal: scripts/run_pytest.sh strips ANSI from run.log,
+and term_style disables color for non-tty stdout unless forced.
 """
 
 from __future__ import annotations
 
 import sys
 
-from _term_style import BOLD, CYAN, DIM, GREEN, RED, YELLOW, paint, tag
+from ..term_style import BOLD, CYAN, DIM, GREEN, RED, YELLOW, paint, tag
 
 
 def _shape_rows(metrics_list) -> list:

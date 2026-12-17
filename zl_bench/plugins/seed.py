@@ -27,16 +27,25 @@ def pytest_configure(config):
     try:
         import torch
     except Exception as exc:  # torch missing should never happen here, stay safe
-        from _term_style import tag
+        from ..term_style import tag
         print(f"{tag('[seed-plugin]')} torch unavailable, "
               f"seeded {'+'.join(seeded)} only: {exc}",
               file=sys.stderr)
         return
     torch.manual_seed(seed)
-    if torch.cuda.is_available():
-        torch.cuda.manual_seed_all(seed)
+    from .. import backends
+    backend = backends.current()
+    api = backend.device_module()
+    seed_all = getattr(api, "manual_seed_all", None) if api is not None else None
+    if seed_all is not None:
+        try:
+            available = bool(api.is_available()) if hasattr(api, "is_available") else True
+        except Exception:
+            available = False
+        if available:
+            seed_all(seed)
     seeded.append("torch")
-    from _term_style import tag
-    print(f"{tag('[seed-plugin]')} manual_seed({seed}) for {'+'.join(seeded)} "
+    from ..term_style import tag
+    print(f"{tag('[seed-plugin]')} manual_seed({seed}) for {'+'.join(seeded)} on {backend} "
           "— reproducible benchmark inputs/cases",
           file=sys.stderr, flush=True)

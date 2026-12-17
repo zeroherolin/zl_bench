@@ -1,20 +1,21 @@
 """pytest plugin: at session end, dump the IR of every kernel variant the
-measurement actually used — ttgir grouped by benchmark shape for reading and
-diffing, ttir + compile metadata keyed by cache hash for offline recompilation
+measurement actually used — the backend's main IR (ttgir on GPU backends,
+ttadapter on Ascend, ...) grouped by benchmark shape for reading and diffing,
+ttir + compile metadata keyed by cache hash for offline recompilation
 (ir_gate.py) — and which kernels each result row ran (rows.tsv).
 
 Active only when FLAGGEMS_PERF_IR_DUMP_DIR (the run dir) and TRITON_CACHE_DIR
-are both set; run_pytest.sh sets both. Pieces, all keyed by the kernel's
+are both set; scripts/run_pytest.sh sets both. Pieces, all keyed by the kernel's
 Triton cache dir:
 
 1. Compilation listener — writes a __constexprs.json sidecar (constexpr values
    + per-arg specializations like tt.divisibility) next to each compiled
-   kernel. The ttgir alone doesn't say which autotune variant it is.
+   kernel. The main IR alone doesn't say which autotune variant it is.
 2. Shape tracking — publishes the benchmark shape currently being fed, e.g.
    "16x256x7168x2048x8". Upstream has two input paths, both wrapped (after
-   _shape_override_plugin has done its patching): the legacy get_input_iter
+   shape_override has done its patching): the legacy get_input_iter
    generator, labelled by the shape its walk over self.shapes is at
-   (_shape_scope; "input<i>" for an iterator that walks no shapes), and the
+   (shape_scope; "input<i>" for an iterator that walks no shapes), and the
    Case API (Benchmark.supports_cases() -> get_case_iter + build_inputs per
    case), whose label comes from the case's shape dict.
 3. Launch tracking — kernel_load_end_hook maps a loaded function handle to its
@@ -25,27 +26,30 @@ Triton cache dir:
    OUTSIDE the sweep.
 4. Row tracking — every result-table row (a BenchmarkMetrics) gets the
    kernels its measurement ran: launched outside the sweep, inside the timed
-   function (_timing_scope), for the row's input. The row is usually created
+   function (timing_scope), for the row's input. The row is usually created
    before its measurement; one created after it takes what its input
    launched until then. Input construction and the timing harness's own
    launches are not counted. A benchmark that times without
    triton.testing.do_bench leaves the timed set empty; its rows get every
    launch made for their input (scope "row" instead of "timed"). Written to
    rows.tsv in table order, one line per table row, with the fingerprints of
-   the kernels' binaries (_binary_id), so row i of a table in run.log maps
+   the kernels' binaries (binary_id), so row i of a table in run.log maps
    to its kernels (ir_gate.py) and to what they are (ab_compare.py).
 5. Dump at exit — walks TRITON_CACHE_DIR and, for each used variant, writes
-       ttgir/<shape>/<kernel>/<distinguishing constexprs>_w{warps}s{stages}.ttgir
+       ir/<shape>/<kernel>/<distinguishing constexprs>_w{warps}s{stages}.<ir ext>
    once per shape that used it, and
        ttir/<cache hash>/<kernel>.ttir + <kernel>.json (Triton's metadata)
-   once per variant. Only constexprs that VARY within a (shape, kernel) group
-   are named, abbreviated per-word (BLOCK_SIZE_M -> BSM; legend in
-   ttgir/naming.md). Same-name collisions are disambiguated by signature dtype
-   (dtype sweeps, e.g. __fp16), then varying per-arg specializations (e.g.
-   __EMdiv16), then a cache-hash prefix. ttgir/index.tsv lists every compiled
-   variant per shape with launch counts and cache hash, including never-used
-   sweep losers (index only, no files). atexit (not sessionfinish) so a run
-   whose session ends in a CUDA error still dumps whatever was compiled.
+   once per variant. The main IR is the first stage after ttir in the
+   backend's pipeline (ttgir for GPU backends, ttadapter for Ascend; ttir when
+   the backend lowers straight to its binary). Only constexprs that VARY within
+   a (shape, kernel) group are named, abbreviated per-word (BLOCK_SIZE_M ->
+   BSM; legend in ir/naming.md). Same-name collisions are disambiguated by
+   signature dtype (dtype sweeps, e.g. __fp16), then varying per-arg
+   specializations (e.g. __EMdiv16), then a cache-hash prefix. ir/index.tsv
+   lists every compiled variant per shape with launch counts and cache hash,
+   including never-used sweep losers (index only, no files). atexit (not
+   sessionfinish) so a run whose session ends in a device error still dumps
+   whatever was compiled.
 """
 
 from __future__ import annotations
@@ -60,17 +64,15 @@ from collections import defaultdict
 
 import pytest
 
-import _binary_id
-import _shape_scope
-import _timing_scope
-from _fg_benchmark import benchmark_classes
-from _term_style import DIM, paint, tag
+from .. import binary_id, shape_scope, timing_scope
+from ..fg_benchmark import benchmark_classes
+from ..term_style import DIM, paint, tag
 
 _TAG = "[ir-dump-plugin]"
 _MAX_LABEL = 120   # a label is a directory name; filesystems stop at 255 bytes
 _DUMP_DIR_ENV = "FLAGGEMS_PERF_IR_DUMP_DIR"
 
-_fn_to_cachedir: dict = {}   # GPU function handle -> cache-dir basename
+_fn_to_cachedir: dict = {}   # kernel function handle -> cache-dir basename
 _launches: dict = {}         # cache-dir basename -> {shape label: [real, sweep]}
 _in_bench = 0                # >0 while inside Autotuner._bench (autotune sweep)
 _current_shape: str | None = None
@@ -147,10 +149,21 @@ def _compile_listener(*, src, metadata, metadata_group, times, cache_hit):
             if encoded:
                 specs[arg_name(key)] = sorted(encoded)
 
+        stages = []
+        file_name = str(getattr(src, "name", ""))[:150]
+        prefix = f"{file_name}."
+        for filename in metadata_group:
+            base = os.path.basename(str(filename))
+            if base.startswith(prefix):
+                ext = base[len(prefix):]
+                if ext not in ("json", "source") and ext not in stages:
+                    stages.append(ext)
+
         tmp = f"{path}.tmp.pid{os.getpid()}"
         with open(tmp, "w") as f:
             json.dump({"name": getattr(src, "name", "unknown"),
-                       "constexprs": out, "attrs": specs, "signature": sig},
+                       "constexprs": out, "attrs": specs, "signature": sig,
+                       "stages": stages},
                       f, indent=1, sort_keys=True)
         os.replace(tmp, path)
     except Exception as exc:  # never break compilation over a metadata dump
@@ -178,7 +191,7 @@ def _launch_hook(md):
         rec[1 if _in_bench else 0] += 1
         if _in_bench:
             return
-        timed = _timing_scope.in_measurement()
+        timed = timing_scope.in_measurement()
         if _current_row is not None:
             _row_any[_current_row].add(cachedir)
             if timed:
@@ -205,7 +218,7 @@ def _wrap_bench(original):
 def _fit(label):
     """Keep a label usable as a directory name.
 
-    Labels become directories under ttgir/. A shape can be long (a varlen attention
+    Labels become directories under ir/. A shape can be long (a varlen attention
     case carries its cu_seqlens), and a name over the filesystem's 255-byte limit
     makes the whole dump fail. Truncate and append a digest, so long labels stay
     readable at the front and distinct at the back.
@@ -233,15 +246,15 @@ def _label_of(shape):
 
 class _WalkedList(list):
     """Benchmark.shapes while its get_input_iter runs: iterating it tells _on_shape
-    which shape the iterator is at (_shape_scope.walk)."""
+    which shape the iterator is at (shape_scope.walk)."""
 
     def __iter__(self):
-        return _shape_scope.walk(list.__iter__(self))
+        return shape_scope.walk(list.__iter__(self))
 
 
 class _WalkedTuple(tuple):
     def __iter__(self):
-        return _shape_scope.walk(tuple.__iter__(self))
+        return shape_scope.walk(tuple.__iter__(self))
 
 
 _WALKED = {list: _WalkedList, tuple: _WalkedTuple}
@@ -293,7 +306,7 @@ def _wrap_input_iter(original):
     """get_input_iter, publishing the label of each input it yields.
 
     The label is the shape the iterator is at in its walk over self.shapes (or over the
-    yaml shapes, for an iterator _shape_override_plugin redirected): right also when a
+    yaml shapes, for an iterator shape_override redirected): right also when a
     shape yields several inputs, which counting the inputs would not be. An iterator
     that walks no shapes (a hardcoded list of cases), or that has walked them all before
     its first input, gets input<i> for its i-th input: it says nothing about a shape,
@@ -381,7 +394,7 @@ def _wrap_result_str(original):
 
 @pytest.hookimpl(trylast=True)
 def pytest_collection_finish(session):
-    # trylast: run after _shape_override_plugin has re-pointed get_input_iter,
+    # trylast: run after shape_override has re-pointed get_input_iter,
     # so we wrap the version that will actually execute.
     if not _dump_enabled:
         return
@@ -396,7 +409,7 @@ def pytest_collection_finish(session):
             if own is not None:
                 setattr(cls, name, wrap(own))
                 wrapped += 1
-    # trylast also puts this after _pretty_report_plugin's __str__ and any
+    # trylast also puts this after pretty_report's __str__ and any
     # __str__ wrapper a benchmark module installs at import.
     from benchmark import consts
     consts.BenchmarkMetrics.__init__ = _wrap_metrics_init(consts.BenchmarkMetrics.__init__)
@@ -499,7 +512,8 @@ def _name_group(items):
     for base, group in sorted(named.items()):
         sufs = _disambiguate(group) if len(group) > 1 else [""]
         for it, suf in zip(group, sufs, strict=True):
-            results.append((it, f"{base}{suf}.ttgir"))
+            ext = it.get("ir_ext") or "ttgir"
+            results.append((it, f"{base}{suf}.{ext}"))
     return results, {k: a for k, a in ab.items() if a != k}
 
 
@@ -525,7 +539,7 @@ def _dump_ir_guarded(cache_dir: str, run_dir: str) -> None:
 
     The dump runs from an atexit hook, after pytest has decided the run passed. An
     exception there (a path the filesystem rejects, a cache file another process
-    removed) would otherwise take ttgir/, ttir/ and rows.tsv with it silently, and
+    removed) would otherwise take ir/, ttir/ and rows.tsv with it silently, and
     the run would still look complete -- the IR is only missed much later, when a
     gate or an A/B has nothing to attribute rows to.
     """
@@ -535,7 +549,7 @@ def _dump_ir_guarded(cache_dir: str, run_dir: str) -> None:
     # The run dir may hold the dump of an earlier attempt (run_batch.py retries into the
     # same dir, e.g. without the dtype filter). Its files would sit next to this
     # attempt's as if this run had used those variants too.
-    for name in ("ttgir", "ttir"):
+    for name in ("ir", "ttgir", "ttir"):
         shutil.rmtree(pathlib.Path(run_dir) / name, ignore_errors=True)
 
     # rows.tsv first and on its own: it is what attributes result rows to kernels,
@@ -555,9 +569,90 @@ def _dump_ir_guarded(cache_dir: str, run_dir: str) -> None:
         import traceback
 
         print(f"{tag(_TAG)} IR_DUMP_FAILED {run_dir}: the run's numbers are fine, but its "
-              "ttgir/ and ttir/ are missing or incomplete, so ir_gate.py cannot recompile "
+              "ir/ and ttir/ are missing or incomplete, so ir_gate.py cannot recompile "
               "its kernels and --gate counts its rows as unknown", file=sys.stderr, flush=True)
         traceback.print_exc()
+
+
+_AUX_EXTS = {"json", "source"}
+# Artifacts that are final executables rather than readable IR, for caches
+# recorded without the sidecar/group stage list (hand-made or old caches).
+_BINARY_HINTS = ("cubin", "hsaco", "mubin", "mcfatbin", "hgbin", "npubin",
+                 "fatbin", "elf", "stcu", "dfcafb", "so", "xpubin", "rpuelf")
+_IR_PREFERENCE = ("ttgir", "mlir", "ttadapter", "gcuir", "ttsharedir", "linalgdir",
+                  "coreir", "ttxir", "txir", "thvtileir", "thvpeir", "tttir", "memref",
+                  "ttir", "llir")
+
+
+def _load_json(path):
+    try:
+        return json.loads(path.read_text())
+    except Exception:
+        return {}
+
+
+def _kernel_files(variant_dir, kernel):
+    """Artifacts of one kernel in its Triton cache variant dir: {ext: path}."""
+    prefix = kernel + "."
+    out = {}
+    try:
+        entries = list(variant_dir.iterdir())
+    except OSError:
+        return out
+    for path in entries:
+        if path.is_file() and path.name.startswith(prefix) and len(path.name) > len(prefix):
+            out[path.name[len(prefix):]] = path
+    return out
+
+
+def _stages_from_group(variant_dir, kernel, files):
+    """Stage extensions in compiler order from Triton's cache group file."""
+    group = _load_json(variant_dir / f"__grp__{kernel}.json")
+    child_paths = group.get("child_paths") if isinstance(group, dict) else None
+    stages = []
+    if isinstance(child_paths, dict):
+        prefix = kernel + "."
+        for filename in child_paths:
+            base = os.path.basename(str(filename))
+            if base.startswith(prefix):
+                ext = base[len(prefix):]
+                if ext in files and ext not in _AUX_EXTS and ext not in stages:
+                    stages.append(ext)
+    return stages
+
+
+def _variant_layout(variant_dir, kernel, sidecar):
+    """(stages, main IR ext, binary ext, files) of one cache variant.
+
+    Stages come from the compile listener's sidecar (metadata_group order),
+    then Triton's group file, then a filename heuristic for hand-made caches.
+    The main IR is the first stage after ttir; when the backend lowers straight
+    to its binary, ttir is all the readable IR there is. The final stage is the
+    executable artifact.
+    """
+    files = _kernel_files(variant_dir, kernel)
+    stages = [e for e in (sidecar.get("stages") or [])
+              if e in files and e not in _AUX_EXTS]
+    if not stages:
+        stages = _stages_from_group(variant_dir, kernel, files)
+    if stages:
+        post = stages[1:] if stages[0] in ("ttir", "source") else list(stages)
+        binary_ext = stages[-1] if stages[-1] not in ("ttir", "source") else None
+        if len(post) >= 2:
+            main_ext = next((e for e in post[:-1] if e in files), None)
+        elif "ttir" in files:
+            main_ext = "ttir"
+        elif post:
+            main_ext = post[0] if post[0] in files else None
+        else:
+            main_ext = None
+    else:
+        exts = [e for e in files if e not in _AUX_EXTS]
+        binary_ext = next((e for e in reversed(sorted(exts)) if e in _BINARY_HINTS), None)
+        readable = [e for e in exts if e not in _BINARY_HINTS]
+        main_ext = next((e for e in _IR_PREFERENCE if e in readable),
+                        readable[0] if readable else None)
+    return stages, main_ext, binary_ext, files
 
 
 def _dump_ir(cache_dir: str, run_dir: str) -> None:
@@ -565,28 +660,33 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
     import shutil
 
     cache = pathlib.Path(cache_dir)
-    dest, ttir_dest = pathlib.Path(run_dir) / "ttgir", pathlib.Path(run_dir) / "ttir"
+    dest, ttir_dest = pathlib.Path(run_dir) / "ir", pathlib.Path(run_dir) / "ttir"
     if not cache.is_dir():
         print(f"{tag(_TAG)} no cache dir {cache}; nothing to dump", file=sys.stderr)
         return
     dest.mkdir(parents=True, exist_ok=True)
 
-    def load(path):
-        try:
-            return json.loads(path.read_text())
-        except Exception:
-            return {}
-
     infos = []
-    for ttgir in sorted(cache.rglob("*.ttgir")):
-        meta = load(ttgir.with_suffix(".json"))
-        side = load(ttgir.parent / "__constexprs.json")
+    for meta_path in sorted(cache.rglob("*.json")):
+        if meta_path.name.startswith("__"):
+            continue  # __grp__<kernel>.json, __constexprs.json
+        variant_dir = meta_path.parent
+        kernel = meta_path.name[:-len(".json")]
+        meta = _load_json(meta_path)
+        if not meta:
+            continue
+        side = _load_json(variant_dir / "__constexprs.json")
+        _stages, main_ext, _binary_ext, files = _variant_layout(variant_dir, kernel, side)
+        if main_ext is None or main_ext not in files:
+            continue  # e.g. TRITON_STORE_BINARY_ONLY=1: no readable IR in the cache
         infos.append({
-            "src": ttgir, "hash": ttgir.parent.name, "kernel": ttgir.stem, "meta": meta,
+            "src": files[main_ext], "ir_ext": main_ext,
+            "ttir_src": files.get("ttir"),
+            "hash": variant_dir.name, "kernel": kernel, "meta": meta,
             "warps": meta.get("num_warps"), "stages": meta.get("num_stages"),
             "constexprs": side.get("constexprs", {}), "attrs": side.get("attrs", {}),
             "signature": side.get("signature", {}),
-            "per_shape": _launches.get(ttgir.parent.name, {}),
+            "per_shape": _launches.get(variant_dir.name, {}),
         })
 
     # (shape, kernel) -> variants really used there (launched outside the sweep)
@@ -616,8 +716,8 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
             # Recompilation inputs: the ttir and Triton's metadata json, which
             # carries the compile options (num_warps, num_stages, target, ...).
             # Keyed by cache hash, the same key index.tsv records.
-            ttir = info["src"].with_suffix(".ttir")
-            if not (ttir.is_file() and info["meta"]):
+            ttir = info["ttir_src"]
+            if ttir is None or not ttir.is_file() or not info["meta"]:
                 missing_ttir += 1  # e.g. TRITON_STORE_BINARY_ONLY=1
                 continue
             out = ttir_dest / info["hash"]
@@ -639,10 +739,11 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
         for r in rows:
             f.write("\t".join(str(x) for x in r) + "\n")
 
-    lines = ["# ttgir naming legend", "",
-             "Layout: `<shape>/<kernel>/<varying constexprs>_w{warps}s{stages}[__spec|__hash8].ttgir`",
-             "Shape dirs mirror the benchmark shape yaml. Only constexprs that vary",
-             "within a (shape, kernel) group appear; `index.tsv` has the full map.",
+    lines = ["# IR naming legend", "",
+             "Layout: `<shape>/<kernel>/<varying constexprs>_w{warps}s{stages}[__spec|__hash8].<ir ext>`",
+             "Shape dirs mirror the benchmark shape yaml. The extension is the backend's",
+             "main IR stage (ttgir on GPU backends, ttadapter on Ascend, ...). Only constexprs",
+             "that vary within a (shape, kernel) group appear; `index.tsv` has the full map.",
              "Values: `T`/`F` = true/false, `-` = none/null."]
     for kernel in sorted(legends):
         if not legends[kernel]:
@@ -655,7 +756,7 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
 
     shapes = sorted({r[0] for r in rows if r[0] != "-"})
     losers = sum(1 for r in rows if r[0] == "-")
-    print(f">>> [Dump] ttgir -> {dest} ({copied} files across {len(shapes)} shapes; "
+    print(f">>> [Dump] ir -> {dest} ({copied} files across {len(shapes)} shapes; "
           f"{losers} unused variants index-only; legend: naming.md)", flush=True)
     for s in shapes:
         n = sum(1 for r in rows if r[0] == s)
@@ -666,15 +767,28 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
 
 
 def _fingerprint(cache_dir, name: str) -> str:
-    """What a launch of the variant in <cache_dir>/<name> runs (_binary_id.fingerprint):
-    kernel name, the cubin's code and the launch metadata. "?" when the cache does not
-    hold them (another backend, a cache that was cleared)."""
+    """What a launch of the variant in <cache_dir>/<name> runs (binary_id.fingerprint):
+    kernel name, the code of the final binary artifact and the launch metadata.
+    "?" when the cache does not hold them (cache cleared, or only IR stored)."""
     import pathlib
 
     try:
-        (cubin,) = (pathlib.Path(cache_dir) / name).glob("*.cubin")
-        meta = json.loads(cubin.with_suffix(".json").read_text())
-        return _binary_id.fingerprint(cubin.stem, cubin.read_bytes(), meta)
+        variant = pathlib.Path(cache_dir) / name
+        metas = sorted(p for p in variant.iterdir()
+                       if p.is_file() and p.name.endswith(".json")
+                       and not p.name.startswith("__"))
+        if not metas:
+            return "?"
+        meta_path = metas[0]
+        kernel = meta_path.name[:-len(".json")]
+        side = _load_json(variant / "__constexprs.json")
+        _stages, _main, binary_ext, files = _variant_layout(variant, kernel, side)
+        if binary_ext is None or binary_ext not in files:
+            return "?"
+        meta = _load_json(meta_path)
+        if not meta:
+            return "?"
+        return binary_id.fingerprint(kernel, files[binary_ext].read_bytes(), meta)
     except Exception:
         return "?"
 
@@ -688,7 +802,7 @@ def _write_rows(path, cache_dir=None) -> None:
 
     scope "timed": launched in the timed function. "row": nothing was launched in a
     timed function for this row (the benchmark times without triton.testing.do_bench,
-    or _cudagraph_plugin is not loaded), so every launch made while it was current
+    or graph_timing is not loaded), so every launch made while it was current
     counts, or failing that every launch made for its input before the row existed.
 
     The one flow this cannot follow is a benchmark that makes several rows in one test
@@ -733,7 +847,7 @@ def pytest_configure(config):
     global _dump_enabled
     run_dir = os.environ.get(_DUMP_DIR_ENV, "").strip()
     if not run_dir:
-        return  # e.g. a _parallel_warmup_plugin shard: IR comes from the real run
+        return  # e.g. a parallel_warmup shard: IR comes from the real run
     cache_dir = os.environ.get("TRITON_CACHE_DIR", "").strip()
     if not cache_dir:
         print(f"{tag(_TAG)} warning: {_DUMP_DIR_ENV} is set but TRITON_CACHE_DIR "
@@ -751,11 +865,11 @@ def pytest_configure(config):
             prev(**kwargs)
             _compile_listener(**kwargs)
         triton.knobs.compilation.listener = chained
-    _shape_scope.listener = _on_shape
+    shape_scope.listener = _on_shape
     triton.knobs.runtime.kernel_load_end_hook.add(_load_hook)
     triton.knobs.runtime.launch_enter_hook.add(_launch_hook)
     _autotuner.Autotuner._bench = _wrap_bench(_autotuner.Autotuner._bench)
     atexit.register(_dump_ir_guarded, cache_dir, run_dir)
     _dump_enabled = True
-    print(f"{tag(_TAG)} shape/launch tracking on; IR dump -> {run_dir}/{{ttgir,ttir}}",
+    print(f"{tag(_TAG)} shape/launch tracking on; IR dump -> {run_dir}/{{ir,ttir}}",
           file=sys.stderr, flush=True)

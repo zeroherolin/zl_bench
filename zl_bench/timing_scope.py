@@ -1,10 +1,10 @@
 """Which kernel launches belong to a measurement, shared by two plugins.
 
-_cudagraph_plugin wraps the function it times so that `depth` is above zero while that
-function runs (warmup, capture and fallback timing alike); _ir_dump_plugin attributes a
+graph_timing wraps the function it times so that `depth` is above zero while that
+function runs (warmup, capture and fallback timing alike); ir_dump attributes a
 launch to the current result row only then. Launches the timing harness makes on its
-own, such as the fills torch issues when a CUDA graph capture begins, stay out of the
-row. Without _cudagraph_plugin nothing is marked as measured, and _ir_dump_plugin gives a
+own, such as the fills torch issues when a graph capture begins, stay out of the
+row. Without graph_timing nothing is marked as measured, and ir_dump gives a
 row every launch made while it was current (scope "row" in rows.tsv).
 """
 

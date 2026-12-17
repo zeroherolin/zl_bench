@@ -1,11 +1,11 @@
 """Which shape a benchmark's input iterator is at, shared by two plugins.
 
 An input iterator walks its shapes and yields one input for each, or several: an
-input_fn may yield two variants per shape. _ir_dump_plugin names kernels and result rows
+input_fn may yield two variants per shape. ir_dump names kernels and result rows
 after the shape they belong to, and the position of an input in the iteration does not
 tell it. `walk(shapes)` iterates the shapes and reports each to the listener that plugin
-registers. _ir_dump_plugin walks Benchmark.shapes this way while get_input_iter runs;
-_shape_override_plugin walks the yaml shapes it feeds to iterators that read none.
+registers. ir_dump walks Benchmark.shapes this way while get_input_iter runs;
+shape_override walks the yaml shapes it feeds to iterators that read none.
 Without a listener walk() is a plain iteration.
 """
 

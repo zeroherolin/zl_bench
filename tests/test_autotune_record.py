@@ -4,7 +4,7 @@ import types
 
 import pytest
 
-import _autotune_record_plugin as rec
+from zl_bench.plugins import autotune_record as rec
 
 KERNEL = "pkg.ops.mm::mm_kernel"
 

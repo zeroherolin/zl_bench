@@ -1,4 +1,4 @@
-import _shape_override_plugin as plugin
+from zl_bench.plugins import shape_override as plugin
 
 
 class FakeBenchmark:

@@ -12,16 +12,16 @@ process, so rounds are independent samples. ab_compare.py turns the rounds into
 per-row verdicts.
 
   # 6 rounds of the ops the gate selected, one build with a compile switch
-  python ab_run.py --record runs/base_multi --ops-file runs/gate_x/changed_ops.txt \\
+  python -m zl_bench.tools.ab_run --record runs/base_multi --ops-file runs/gate_x/changed_ops.txt \\
       --a-env FLAGTREE_XXX=0 --b-env FLAGTREE_XXX=1 --out runs/ab_x --rounds 6
   # two builds
-  python ab_run.py --record runs/base_multi --ops softmax \\
+  python -m zl_bench.tools.ab_run --record runs/base_multi --ops softmax \\
       --a-pythonpath /path/base/python --b-pythonpath /path/dev/python --out runs/ab_y
   # then: add rounds to ops with undecided rows, up to 14
-  python ab_run.py ... --out runs/ab_x --until-decided --max-rounds 14
+  python -m zl_bench.tools.ab_run ... --out runs/ab_x --until-decided --max-rounds 14
   # fresh rounds for an independent check (judge them with ab_compare.py --confirm);
   # if they are interrupted or a run fails, finish the same range with --from-round
-  python ab_run.py ... --out runs/ab_x --ops-file recheck.txt --add-rounds 6
+  python -m zl_bench.tools.ab_run ... --out runs/ab_x --ops-file recheck.txt --add-rounds 6
 
 Output: <out>/r<k>_a and <out>/r<k>_b, each laid out like a run_batch.py batch dir
 (ops_status.csv, summary.csv, <repo>/<run_name>/), and <out>/ab.json with the sides.
@@ -46,10 +46,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Tuple
 
-import ab_compare
-import batch_summary
-import run_batch
-from gen_inventory import ZL_BENCH
+from . import ab_compare, batch_summary, run_batch
+from .gen_inventory import ZL_BENCH
 
 LOG = "[ab]"
 SIDES = ("a", "b")
@@ -96,7 +94,8 @@ def parse_args() -> argparse.Namespace:
 
     e = p.add_argument_group("execution")
     e.add_argument("--gpus", default=None,
-                   help="comma-separated GPU list (default: CUDA_VISIBLE_DEVICES or all)")
+                   help="comma-separated device list (default: the backend's "
+                        "visibility variable or all visible devices)")
     e.add_argument("--dtypes", default="", help='dtype whitelist, e.g. "bfloat16 float16"')
     e.add_argument("--shape-file", type=Path, default=None,
                    help="shape set (default: the record's archived shapes.yaml per op)")
@@ -366,7 +365,7 @@ def main() -> None:
     if runner.interrupted:
         print(f"{LOG} interrupted; rerun the same command{again} to finish the rounds", flush=True)
         sys.exit(130)
-    print(f"{LOG} done: python ab_compare.py {args.out}"
+    print(f"{LOG} done: python -m zl_bench.tools.ab_compare {args.out}"
           + (f" --gate {args.gate}" if args.gate else "") + confirm, flush=True)
     if runner.failed:
         print(f"{LOG} failed runs: {', '.join(runner.failed)}; rerun the same command{again} "
