@@ -6,7 +6,6 @@
 # repo < vendor < repo@vendor; see shape_set.py.
 # Keys other than the curated ones come from upstream core_shapes.yaml.
 AttentionBenchmark:
-AttentionBenchmark:
   shapes:
   - [4, 32, 1024, 64]
   - [4, 32, 1024, 128]
@@ -434,6 +433,12 @@ W8A8BlockMatmulBenchmark:
   - [1, 4096, 7168]
   - [16, 4096, 7168]
   - [64, 4096, 7168]
+_conj_physical:
+  shapes:
+  - [2048, 2048]
+_conj_physical_out:
+  shapes:
+  - [2048, 2048]
 _ctc_loss:
   shape_desc: T, N, C, S
   shapes:
@@ -2835,6 +2840,20 @@ channel_shuffle_backward:
   - [8, 32, 32, 32]
   - [16, 64, 64, 64]
   - [4, 96, 128, 128]
+cholesky_solve:
+  shape_desc: ((*batch, N, nrhs), upper)
+  shapes:
+  - - [16, 4]
+    - false
+  - - [64, 4]
+    - true
+cholesky_solve_out:
+  shape_desc: ((*batch, N, nrhs), upper)
+  shapes:
+  - - [16, 4]
+    - false
+  - - [64, 4]
+    - true
 chunk_gated_delta_rule_fwd:
   shape_desc: B, T, H, K, V
   shapes:
@@ -3605,6 +3624,11 @@ ctc_loss_backward:
   - [256, 16, 64, 48]
   - [512, 32, 64, 48]
   - [1024, 32, 128, 96]
+cudnn_attention_backward:
+  shape_desc: B, H, S, D, causal, bias
+  shapes:
+  - [2, 8, 512, 64, false, false]
+  - [2, 8, 512, 128, false, false]
 cudnn_convolution:
   shape_desc: batch, input_c, input_h, input_w, out_c, kernel_h, kernel_w, stride,
     padding, groups
@@ -4865,6 +4889,9 @@ fmod_tensor_:
   - [100, 1, 100]
   - [100, 256, 100]
   - [100, 65536, 100]
+fp32_router_gemm:
+  shape_desc: synthetic operator dimensions
+  shapes: [16, 1, 4, 8, 32]
 fp8_einsum:
   shape_desc: M, N
   shapes:
@@ -5131,6 +5158,9 @@ fused_marlin_moe_w8a16:
   - [64, 256, 4096, 2048, 6]
   - [128, 256, 4096, 2048, 6]
   - [256, 256, 4096, 2048, 6]
+fused_minimax_m3_qknorm_rope_kv_insert:
+  shape_desc: synthetic operator dimensions
+  shapes: [64, 1, 4, 4096, 8192]
 fused_mla_kv_concat:
   shape_desc: tokens, num_q_heads, num_blocks, is_neox, kv_cache_is_fp8
   shapes:
@@ -5640,6 +5670,9 @@ group_norm:
   - [16, 16, 4098]
   - [1, 8, 4, 4]
   - [16, 8, 128, 128]
+group_norm_backward:
+  shapes:
+  - [16, 64, 32, 32]
 grouped_gemm_w8a8:
   shape_desc: M,N,K,E
   shapes:
@@ -8048,6 +8081,9 @@ mul_backward:
   - [2048]
   - [4096]
   - [65536]
+multilabel_margin_loss:
+  shapes:
+  - [16, 512]
 multilabel_margin_loss_backward:
   shape_desc: N, C
   shapes:
@@ -8767,6 +8803,11 @@ quantize_and_insert_k_cache:
   - [1024, 64, true]
   - [16384, 64, false]
   - [16384, 64, true]
+qwen4_hc_combine_norm:
+  shape_desc: rows, hidden
+  shapes:
+  - [1, 513]
+  - [8, 2560]
 rad2deg:
   shape_desc: (B), M, N
   shapes:
@@ -9166,6 +9207,12 @@ renorm:
   - [128, 256]
   - [16, 32, 64]
   - [8, 16, 128]
+renorm_:
+  shapes:
+  - [4, 8]
+renorm_backward:
+  shapes:
+  - [4, 8]
 repeat:
   shape_desc: M, N
   shapes:
@@ -9485,6 +9532,11 @@ scaled_dot_product_attention:
   - [4, 32, 2048, 128]
   - [4, 32, 4096, 128]
   - [4, 32, 8192, 128]
+scaled_dot_product_cudnn_attention_backward:
+  shape_desc: B, H, S, D, causal, bias
+  shapes:
+  - [2, 8, 512, 64, false, false]
+  - [2, 8, 512, 128, false, false]
 scaled_softmax_backward:
   shape_desc: batch, heads, query_len, key_len
   shapes:
@@ -10848,6 +10900,12 @@ topk:
     - 32
   - - [16, 1024, 256]
     - 256
+topk_sigmoid:
+  shape_desc: synthetic operator dimensions
+  shapes:
+  - [1, 128, 8]
+  - [4, 128, 8]
+  - [64, 128, 8]
 topk_softmax:
   shape_desc: M, N
   shapes:
@@ -11431,6 +11489,12 @@ view_copy:
   - [64, 64, 16]
   - [64, 64, 256]
   - [64, 64, 4096]
+vit_attention:
+  shape_desc: synthetic operator dimensions
+  shapes:
+  - [1, 128, 16, 64]
+  - [1, 512, 16, 80]
+  - [2, 256, 16, 80]
 vllm:bmm_w8a8:
   shape_desc: B, M, N, K
   shapes:

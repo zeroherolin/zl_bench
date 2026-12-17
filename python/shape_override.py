@@ -91,9 +91,9 @@ def _only_assigns_shapes(func) -> bool:
 
 
 def _as_upstream(shapes) -> list:
-    """The shapes of a yaml entry the way Benchmark.set_shapes reads them: a tuple
-    each, a scalar as a one-element tuple."""
-    return [tuple(s) if isinstance(s, (list, tuple)) else (s,) for s in shapes]
+    """The shapes of a yaml entry: tuple each, scalars kept as scalars for
+    benchmarks that use 1-D integer shape lists."""
+    return [tuple(s) if isinstance(s, (list, tuple)) else s for s in shapes]
 
 
 def _apply_entry(self) -> None:
@@ -147,9 +147,12 @@ def _reads_self_shapes(func) -> bool:
     """Already driven by self.shapes, i.e. by fix 1. True when the source is
     unavailable: leave such a method alone."""
     try:
-        return "self.shapes" in inspect.getsource(func)
+        src = inspect.getsource(func)
     except (OSError, TypeError):
         return True
+    # A subclass iterator may delegate to super().get_input_iter, which reads
+    # self.shapes (e.g. CholeskySolveOutBenchmark).
+    return "self.shapes" in src or "super().get_input_iter" in src
 
 
 def _takes_shape_dtype_device(fn) -> bool:

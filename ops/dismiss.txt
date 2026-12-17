@@ -67,15 +67,6 @@ vllm:graph_api_latency
 vllm:perf_chunk_gla
 
 # ==== environment limits (recheck after environment changes) [2026-11-11]
-# cuDNN frontend error: "The dim for input_names::Stats is invalid"
-perf_scaled_dot_product_cudnn_attention_backward
-# vllm 0.20.2: the DeepGEMM baseline takes other arguments (TypeError)
-vllm:fp8_fp4_mqa_logits
-vllm:fp8_fp4_paged_mqa_logits
-# vllm 0.20.2: its fla.ops.kda has no _chunk_kda_fwd_with_cumulative_g; 3 of 9 cases
+# vllm 0.20.2 exposes no _chunk_kda_fwd_with_cumulative_g (3 of 9 cases fail);
+# requires a newer vLLM FLA checkout
 vllm:kda_bounded_perf
-# "The native CUDA flash_mla_fp8 baseline is required", and is not installed
-vllm:flash_mla_with_kvcache_w8a8
-# magma aborts the process inside cudagraph capture (rc=134, no fallback possible)
-cholesky_solve
-cholesky_solve_out
