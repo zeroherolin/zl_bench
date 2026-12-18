@@ -262,18 +262,33 @@ runs/<op>_<timestamp>/
 
 ```
 zl_bench/
-├── python/                    全部 Python 源码（插件、工具、共用模块）
-│   ├── run_pytest.py          单算子入口
-│   ├── run_batch.py           批量入口
-│   ├── ab_run.py / ab_compare.py / ab_stats.py
-│   ├── ir_gate.py / gen_inventory.py / shape_set.py / batch_summary.py
-│   ├── parallel_warmup.py / seed.py / shape_override.py
-│   ├── autotune_record.py / graph_timing.py / pretty_report.py / ir_dump.py
-│   └── backends.py / binary_id.py / fg_benchmark.py / shape_scope.py / term_style.py / timing_scope.py
-├── unittest/                  不依赖设备的单元测试
-├── docs/                      设计说明（中英文）
-├── ops/                       算子清单、批量排除清单与按平台的算子列表
-└── shape/                     shape 集
+├── python/                   全部 Python 源码（插件、工具、共用模块）
+│   ├── run_pytest.py         单算子入口
+│   ├── run_batch.py          批量入口
+│   ├── ab_run.py             重复测量 A/B 驱动
+│   ├── ab_compare.py         A/B 对比、门控检查与报告
+│   ├── ab_stats.py           统计检验与逐行判定
+│   ├── ir_gate.py            离线二进制差异门控
+│   ├── gen_inventory.py      算子清单与 shape 集维护
+│   ├── shape_set.py          仓库/厂商 shape 集解析
+│   ├── batch_summary.py      批量结果汇总
+│   ├── parallel_warmup.py    并行 autotune sweep
+│   ├── seed.py               固定随机种子
+│   ├── shape_override.py     权威 shape yaml
+│   ├── autotune_record.py    autotune 配置录制/回放
+│   ├── graph_timing.py       graph 捕获计时与回退
+│   ├── pretty_report.py      可读结果表
+│   ├── ir_dump.py            IR、ttir 与 rows 落盘
+│   ├── backends.py           目标平台抽象
+│   ├── binary_id.py          最终二进制指纹
+│   ├── fg_benchmark.py       共享上游 benchmark 访问
+│   ├── shape_scope.py        输入 shape 位置跟踪
+│   ├── term_style.py         终端配色辅助
+│   └── timing_scope.py       被测区间标记
+├── unittest/                 不依赖设备的单元测试
+├── docs/                     设计说明（中英文）
+├── ops/                      算子清单、排除清单与按平台的算子列表
+└── shape/                    shape 集
 ```
 
 ```bash

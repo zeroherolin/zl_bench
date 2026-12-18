@@ -262,18 +262,33 @@ runs/<op>_<timestamp>/
 
 ```
 zl_bench/
-├── python/                    all Python source (plugins, tools, shared modules)
-│   ├── run_pytest.py          single-op entry
-│   ├── run_batch.py           batch entry
-│   ├── ab_run.py / ab_compare.py / ab_stats.py
-│   ├── ir_gate.py / gen_inventory.py / shape_set.py / batch_summary.py
-│   ├── parallel_warmup.py / seed.py / shape_override.py
-│   ├── autotune_record.py / graph_timing.py / pretty_report.py / ir_dump.py
-│   └── backends.py / binary_id.py / fg_benchmark.py / shape_scope.py / term_style.py / timing_scope.py
-├── unittest/                  unit tests of the device-free logic
-├── docs/                      design notes (English / 简体中文)
-├── ops/                       inventories, batch exclusion list and per-backend operator lists
-└── shape/                     shape sets
+├── python/                   all Python source (plugins, tools, shared modules)
+│   ├── run_pytest.py         single-op entry
+│   ├── run_batch.py          batch entry
+│   ├── ab_run.py             repeated-measures A/B driver
+│   ├── ab_compare.py         A/B comparison, gate checks and reports
+│   ├── ab_stats.py           statistical tests and per-row verdicts
+│   ├── ir_gate.py            offline binary-diff gate
+│   ├── gen_inventory.py      inventory and shape-set maintenance
+│   ├── shape_set.py          repo/vendor shape-set resolution
+│   ├── batch_summary.py      batch result summaries
+│   ├── parallel_warmup.py    parallel autotune sweep
+│   ├── seed.py               deterministic random seeds
+│   ├── shape_override.py     authoritative shape yaml
+│   ├── autotune_record.py    record/replay autotune configs
+│   ├── graph_timing.py       captured-graph timing and fallback
+│   ├── pretty_report.py      readable result table
+│   ├── ir_dump.py            IR, ttir and rows dump
+│   ├── backends.py           target-platform abstraction
+│   ├── binary_id.py          final-binary fingerprint
+│   ├── fg_benchmark.py       shared upstream benchmark access
+│   ├── shape_scope.py        input shape position tracking
+│   ├── term_style.py         terminal color helpers
+│   └── timing_scope.py       measured-region tracking
+├── unittest/                 unit tests of the device-free logic
+├── docs/                     design notes (English / 简体中文)
+├── ops/                      inventories, exclusion list and per-platform operator lists
+└── shape/                    shape sets
 ```
 
 ```bash
