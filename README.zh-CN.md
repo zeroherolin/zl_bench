@@ -9,7 +9,10 @@
 [![Built on FlagGems-vllm](https://img.shields.io/badge/built%20on-FlagGems--vllm-0969DA)](https://github.com/flagos-ai/FlagGems-vllm)
 [![Tests: pytest](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](unittest)
 [![Backend: NVIDIA Hopper](https://img.shields.io/badge/Backend-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#环境要求与安装)
-[![Backend: MetaX C550](https://img.shields.io/badge/Backend-MetaX%20C550-C8102E)](#环境要求与安装)
+[![Backend: PPU ZW810E (pending)](https://img.shields.io/badge/Backend-PPU%20ZW810E%20%28pending%29-d95926)](#环境要求与安装)
+[![Backend: MTT S5000 (pending)](https://img.shields.io/badge/Backend-MTT%20S5000%20%28pending%29-199e70)](#环境要求与安装)
+[![Backend: MetaX C550](https://img.shields.io/badge/Backend-MetaX%20C550-c98500)](#环境要求与安装)
+[![Backend: HCU BW1000 (pending)](https://img.shields.io/badge/Backend-HCU%20BW1000%20%28pending%29-9085e9)](#环境要求与安装)
 
 [English](README.md) | **简体中文**
 
