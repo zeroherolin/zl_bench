@@ -43,6 +43,45 @@ def test_load_dismiss(tmp_path):
         ("main", "dismissed"), ("vllm", "nothing")}
 
 
+def test_load_dismiss_scopes_platform_entries(tmp_path):
+    path = tmp_path / "dismiss.txt"
+    path.write_text("# comment\n"
+                    "glu\n"
+                    "vllm:gemma_rms_norm\n"
+                    "main@metax:glu_metax\n"
+                    "vllm@mthreads:y\n"
+                    "@hygon:z\n")
+    assert run_batch.load_dismiss(path, "nvidia") == {
+        ("main", "glu"), ("vllm", "gemma_rms_norm")}
+    assert run_batch.load_dismiss(path, "metax") == {
+        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("main", "glu_metax")}
+    assert run_batch.load_dismiss(path, "mthreads") == {
+        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("vllm", "y")}
+    assert run_batch.load_dismiss(path, "hygon") == {
+        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("main", "z")}
+    # without a known platform only plain entries apply
+    assert run_batch.load_dismiss(path) == {
+        ("main", "glu"), ("vllm", "gemma_rms_norm")}
+
+
+@pytest.mark.parametrize("line", ["main@bogus:op", "other:op", "main@:op", ":"])
+def test_dismiss_rejects_bad_entries(tmp_path, line):
+    path = tmp_path / "dismiss.txt"
+    path.write_text(line + "\n")
+    with pytest.raises(SystemExit):
+        run_batch.load_dismiss(path, "metax")
+
+
+def test_select_all_applies_scoped_dismiss_by_vendor(tmp_path):
+    inv = {"main": [_row("main", "a", "a"), _row("main", "b", "b")], "vllm": []}
+    args = _args(tmp_path, all=True)
+    args.dismiss.write_text("main@metax:a\nmain:never\n")
+    assert [c.key for c in run_batch.resolve_selection(args, inv, vendor="nvidia")] == [
+        "main:a@a", "main:b@b"]
+    assert [c.key for c in run_batch.resolve_selection(args, inv, vendor="metax")] == [
+        "main:b@b"]
+
+
 def test_select_all_filters_and_names_duplicates(tmp_path):
     cases = run_batch.resolve_selection(_args(tmp_path, all=True), INVENTORY)
     assert [c.key for c in cases] == [

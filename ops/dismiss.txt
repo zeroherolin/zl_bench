@@ -1,6 +1,11 @@
-# Batch exclusion list, one op per line: `op` (main repo) or `repo:op`.
-# run_batch.py --all skips these. Ops with an unconditional pytest.mark.skip are
-# dropped via the inventory's marked_skip column and do not belong here.
+# Batch exclusion list, one entry per line:
+#   op                (main repo, every platform)
+#   repo:op           (one repo, every platform)
+#   repo@vendor:op    (one repo on one platform; repo may be omitted)
+# Vendor is one of nvidia, thead, mthreads, metax, hygon; scoped entries apply
+# only on that platform. run_batch.py --all skips the entries that apply to the
+# platform. Ops with an unconditional pytest.mark.skip are dropped via the
+# inventory's marked_skip column and do not belong here.
 # Only list failures confirmed by a batch rerun, with the reason and date. Rerun
 # the whole list with --ops-file now and then and remove what passes again. The
 # upstream commits it was checked against are in README, "Tested versions".

@@ -19,6 +19,9 @@ This layer only orchestrates:
   one last run without it (dtype_rescue);
 - resume: --resume reuses ops with a .complete marker (written for PASS/SKIP
   only, so FAIL/TIMEOUT rerun) and keeps their rows of ops_status.csv;
+- dismiss: the exclusion list holds `[repo][@vendor]:op` entries; entries
+  without `@vendor` apply to every platform, scoped entries only to a run on
+  that platform;
 - replay: --replay-root points at an earlier batch dir and passes
   REPLAY_FROM=<root>/<repo>/<op> per op, same semantics as single-op replay;
 - idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA,
@@ -141,17 +144,52 @@ def _dup_ops(inv: Dict[str, List[Dict[str, str]]]) -> Set[Tuple[str, str]]:
     return dup
 
 
-def load_dismiss(path: Path) -> Set[Tuple[str, str]]:
+class DismissEntry(NamedTuple):
+    repo: str
+    vendor: Optional[str]  # None: every platform
+    op: str
+
+
+def parse_dismiss(path: Path) -> List[DismissEntry]:
+    """Parse an exclusion list: `[repo][@vendor]:op`, repo defaulting to main.
+
+    A vendor-scoped entry applies only on that platform (e.g. `main@metax:glu`);
+    plain entries apply on every platform. Bad repo or vendor names are errors.
+    """
     if not path.is_file():
-        return set()
-    out = set()
-    for line in path.read_text().splitlines():
-        line = line.strip()
+        return []
+    entries = []
+    for lineno, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        repo, _, op = line.rpartition(":")
-        out.add((repo or "main", op))
-    return out
+        head, sep, op = line.rpartition(":")
+        if not sep:
+            head, op = "main", line
+        repo, at, vendor = head.partition("@")
+        repo = repo or "main"
+        if repo not in REPOS:
+            raise SystemExit(
+                f"{LOG} {path}:{lineno}: unknown repo {repo!r} in {line!r} "
+                f"(expected one of {', '.join(REPOS)})")
+        if at and vendor not in backends.SPECS:
+            raise SystemExit(
+                f"{LOG} {path}:{lineno}: unknown vendor {vendor!r} in {line!r} "
+                f"(expected one of {', '.join(sorted(backends.SPECS))})")
+        if not op:
+            raise SystemExit(f"{LOG} {path}:{lineno}: missing op name in {line!r}")
+        entries.append(DismissEntry(repo, vendor if at else None, op))
+    return entries
+
+
+def load_dismiss(path: Path, vendor: Optional[str] = None) -> Set[Tuple[str, str]]:
+    """(repo, op) entries applicable to a run on `vendor`.
+
+    Plain entries apply everywhere; vendor-scoped ones only when `vendor` matches.
+    With vendor None (unknown platform), only plain entries apply.
+    """
+    return {(e.repo, e.op) for e in parse_dismiss(path)
+            if e.vendor is None or e.vendor == vendor}
 
 
 # Operator test lists by backend: NVIDIA/Hopper walks the common path; MetaX walks
@@ -206,7 +244,8 @@ def _spec_and_mode(line: str) -> Tuple[str, str]:
 
 
 def resolve_selection(args: argparse.Namespace,
-                      inv: Dict[str, List[Dict[str, str]]]) -> List[Case]:
+                      inv: Dict[str, List[Dict[str, str]]],
+                      vendor: Optional[str] = None) -> List[Case]:
     dup = _dup_ops(inv)
     index: Dict[Tuple[str, str, str], Dict[str, str]] = {}
     by_op: Dict[Tuple[str, str], List[Dict[str, str]]] = {}
@@ -215,12 +254,12 @@ def resolve_selection(args: argparse.Namespace,
             index[(label, r["op"], r["op_file"])] = r
             by_op.setdefault((label, r["op"]), []).append(r)
 
-    dismissed = load_dismiss(args.dismiss)
-
     def make_case(row: Dict[str, str], mode: str = "kernel") -> Case:
         return Case(row["repo"], row["op"], row["op_file"], _run_name(row, dup), mode)
 
     if args.all:
+        platform = vendor if vendor is not None else backends.current().vendor
+        dismissed = load_dismiss(args.dismiss, platform)
         cases = []
         for label, rows in inv.items():
             if args.repos and label not in args.repos:
@@ -307,7 +346,8 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     sel.add_argument("--repos", nargs="*", default=None, choices=list(REPOS),
                      help="restrict --all to these repos (default: all)")
     sel.add_argument("--dismiss", type=Path, default=OPS_DIR / "dismiss.txt",
-                     help="exclusion list (default ops/dismiss.txt; --all only)")
+                     help="exclusion list for --all (default ops/dismiss.txt); entries are "
+                          "[repo][@vendor]:op and vendor-scoped ones apply only on that platform")
     sel.add_argument("--include-marked-skip", action="store_true",
                      help="keep ops with an unconditional skip mark under --all")
 
