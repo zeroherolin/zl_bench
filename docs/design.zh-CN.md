@@ -62,8 +62,8 @@ zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不�
 
 `ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台和测试路径区分算子测试，条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`，可选 `mode=cudagraph`）。shape 集在各目标平台共用，只是测试选择不同。`--op-list NAME`（可重复）选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，MetaX C550 走 `metax-common` 加 `metax-spec`。
 
-- `hopper-common`：NVIDIA Hopper 的通用 benchmark 路径，即固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项和 MetaX 专用测试。
-- `metax-common`：MetaX 上可测的通用路径，即 `hopper-common` 去掉上游 FlagGems-vllm 为 MetaX 排除的 benchmark 文件（`_METAX_EXCLUDED_BENCHMARKS`）、FlagGems 的 MetaX `op_black_list.yaml` 算子，以及每个收集到的用例都带 MetaX skipif 的测试。只有部分用例被跳过的测试保留在列表中。
+- `hopper-common`：NVIDIA Hopper 的通用 benchmark 路径，即固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项，以及限定到其他平台（其他厂商或非 CUDA 设备）或在 NVIDIA Hopper 上静态条件必然 skip 的测试。
+- `metax-common`：MetaX 上可测的通用路径，以 `hopper-common` 为基础，去掉上游 FlagGems-vllm 为 MetaX 排除的 benchmark 文件（`_METAX_EXCLUDED_BENCHMARKS`）、FlagGems 的 MetaX `op_black_list.yaml` 算子，以及每个收集到的用例都带 MetaX skipif 的测试；只在 MetaX 上运行、在 NVIDIA 上不跑的测试保留在列表中。只有部分用例被跳过的测试保留在列表中。
 - `metax-spec`：MetaX 专用测试（按厂商 gate 或命名），包括 FlagGems 的 `test_layernorm`、`test_metax_paged_index_put_benchmark`、`test_metax_linear_tuning_policy` 以及 FlagGems-vllm 的 MetaX fused-norm-rope / top-k / low-latency benchmark。在 MetaX 后端上通过 `--op-list auto` 与 `metax-common` 一起运行。
 
 环境前置条件通过接入修复而不是剔除算子：`run_pytest.py` 在调用方未设置时把 `FLAGGEMS_FNR_BASE_DATA` 指向源码里的 `benchmark/base_data/fused_norm_rope_h100.json`；列表条目可以要求上游 `--mode cudagraph`（`metax_linear_tuning_policy` 需要）；`LayernormBenchmark` 优先使用类名 shape 键而不是共享的 `layer_norm` op_name 键。`perf_try_low_latency_gemm_metax_vs_base` 仍依赖不属于上游源码的 optest 外部记录，文件不存在时会 skip。

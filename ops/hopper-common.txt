@@ -1,7 +1,9 @@
 # hopper-common: common-path operator tests for NVIDIA Hopper
 # One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
 # Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
-# MetaX-only tests are in metax-spec.txt; shapes are shared with all backends.
+# Tests gated to other platforms (other vendors or non-CUDA devices) or always
+# skipped on NVIDIA Hopper are left out; MetaX-only tests are in metax-spec.txt.
+# Shapes are shared with all backends.
 
 main:Concat@Concat
 main:_aminmax@aminmax
@@ -501,8 +503,6 @@ main:dstack_perf@dstack
 main:dswiglu@dswiglu
 main:dunder_or_scalar@dunder_or
 main:dunder_or_tensor@dunder_or
-main:dyn_quant_matmul_4bit@dyn_quant_matmul_4bit
-main:dyn_quant_pack_4bit_weight@dyn_quant_pack_4bit_weight
 main:efficientzerotensor@efficientzerotensor
 main:efficientzerotensor_out@efficientzerotensor
 main:einsum_bmm@einsum
@@ -713,7 +713,6 @@ main:grid_sampler_3d_backward@grid_sampler_3d_backward
 main:group_norm@group_norm
 main:group_norm_backward@group_norm_backward
 main:grouped_gemm_w8a8@grouped_gemm_w8a8
-main:grouped_matmul_perf@grouped_matmul
 main:grouped_mm@grouped_mm
 main:grouped_mm_backward@grouped_mm_backward
 main:gru@gru
@@ -768,7 +767,6 @@ main:hspmm@hspmm
 main:hstack@hstack
 main:huber_loss@huber_loss
 main:huber_loss_out@huber_loss_out
-main:hygon_fp32_flash_attention_forward@flash_attention_forward
 main:hypot@hypot
 main:hypot_@hypot_
 main:hypot_backward@hypot_backward
@@ -1111,7 +1109,6 @@ main:mm_self_transpose_benchmark@mm
 main:mm_w8a8_fp8@blas_perf_parallel
 main:mm_w8a8_fp8@mm_w8a8_fp8
 main:mm_w8a8_int8@mm_w8a8_int8
-main:mm_w8a8_int8_thead@mm_w8a8_int8
 main:moe_load_balance_loss_benchmark@moe_load_balance_loss
 main:moveaxis@moveaxis
 main:moveaxis_intlist@moveaxis
@@ -1417,7 +1414,6 @@ main:resize_output_@_resize_output_
 main:resolve_neg@resolve_neg
 main:rms_norm@rms_norm
 main:rms_norm_w8a16_fp8@rms_norm_w8a16_fp8
-main:rms_norm_w8a16_int8@rms_norm
 main:rnn_relu@rnn_relu
 main:rnn_relu_cell@rnn_relu_cell
 main:rnn_tanh@rnn_tanh
@@ -1593,7 +1589,6 @@ main:sparse_sampled_addmm_out@sparse_sampled_addmm
 main:sparse_semi_structured_addmm@sparse_semi_structured_addmm
 main:sparse_semi_structured_linear@sparse_semi_structured_linear
 main:sparse_semi_structured_linear_with_bias@sparse_semi_structured_linear
-main:sparse_semi_structured_mm@sparse_semi_structured_mm
 main:sparse_semi_structured_tile@sparse_semi_structured_tile
 main:sparse_sparse_matmul@sparse_sparse_matmul
 main:sparse_sum@sparse_sum
@@ -1936,14 +1931,12 @@ vllm:chunk_gdn2@FLA/test_chunk_gdn2
 vllm:chunk_kda@FLA/test_chunk_kda
 vllm:chunk_kda_fwd@chunk_kda
 vllm:chunk_kda_fwd@chunk_kda_fwd
-vllm:chunk_kda_fwd_h@chunk_kda_fwd_h
 vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda
 vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda_fwd_with_cumulative_g
 vllm:chunk_kda_intra_token_parallel@FLA/test_chunk_kda_intra_token_parallel
 vllm:chunk_kda_with_fused_gate_fwd@chunk_kda
 vllm:chunk_kda_with_fused_gate_fwd@chunk_kda_with_fused_gate_fwd
 vllm:combine_topk_swa_indices_benchmark@deepseek_v4_attention_combine_topk_swa_indices
-vllm:compressor@compressor
 vllm:compute_global_topk_indices_and_lens_benchmark@deepseek_v4_attention_compute_global_topk_indices_and_lens
 vllm:compute_topk_scores_perf@logprob
 vllm:concat_and_cache_mla@concat_and_cache_mla
@@ -1961,7 +1954,6 @@ vllm:dynamic_scaled_int8_quant@scaled_int8_quant
 vllm:expand_pools_and_append_tail@expand_pools_and_append_tail
 vllm:flash_attention_forward@flash_attention_forward
 vllm:flash_attn_varlen_func_w8a8_fp8@flash_attn_varlen_func_w8a8_fp8
-vllm:flash_attn_varlen_func_w8a8_int8@flash_attn_varlen_func_w8a8_int8
 vllm:flash_attn_varlen_opt_func@flash_attn_varlen_opt_init_func
 vllm:flash_mla@flash_mla
 vllm:flash_mla_sparse_fwd@flash_mla_sparse_fwd
@@ -1995,7 +1987,6 @@ vllm:fused_kv_compress_norm_rope_insert_sparse_attn_cutedsl@fused_kv_compress_no
 vllm:fused_marlin_moe_w4a16_int4@fused_marlin_moe_w4a16_int4
 vllm:fused_marlin_moe_w4a16_mxfp4@fused_marlin_moe_w4a16_mxfp4
 vllm:fused_marlin_moe_w8a16_fp8@fused_marlin_moe_w8a16_fp8
-vllm:fused_marlin_moe_w8a16_int8@fused_marlin_moe_w8a16_int8
 vllm:fused_matmul_reduce_scatter@fused_matmul_reduce_scatter
 vllm:fused_mla_kv_concat@fused_mla_kv_concat
 vllm:fused_moe@fused_moe
@@ -2043,9 +2034,6 @@ vllm:indexer_k_quant_and_cache_benchmark@indexer_k_quant_and_cache
 vllm:insert_context_kv@insert_context_kv
 vllm:instance_norm@instance_norm
 vllm:kda_recoverssm_verify@kda_recoverssm_verify
-vllm:kv_rmsnorm_rope_cache_perf@kv_rmsnorm_rope_cache_perf
-vllm:lightning_indexer_benchmark@lightning_indexer
-vllm:lightning_indexer_hygon_benchmark@lightning_indexer
 vllm:lora_expand@lora_expand
 vllm:lora_shrink@lora_shrink
 vllm:mamba_mixer2@mamba_mixer2
@@ -2053,17 +2041,14 @@ vllm:mamba_mixer2_032@mamba_mixer2
 vllm:mamba_mixer_perf@mamba_mixer
 vllm:marlin_gemm@marlin_gemm
 vllm:matmul_persistent_benchmark@matmul_persistent
-vllm:mega_gate_latency@mega_gate
 vllm:megamhc@megamhc
 vllm:megamoe@megamoe
 vllm:megapreattention@megapreattention
-vllm:megapreattention_ppu@megapreattention
 vllm:mhc_bwd@mhc
 vllm:mhc_post@mhc
 vllm:mhc_post_layout_e2e@mhc_post_layout
 vllm:mhc_pre@mhc
 vllm:mhc_pre_broadcast@mhc_pre_broadcast
-vllm:mhc_pre_norm_small@mhc_pre_norm_small
 vllm:mhc_shifted_post_pre@mhc_shifted_post_pre
 vllm:min_p_perf@min_p
 vllm:moe_align_block_size_triton@moe_align_block_size_triton
@@ -2086,11 +2071,7 @@ vllm:per_token_group_quant_fp8@per_token_group_quant_fp8
 vllm:perf_bmm_w8a8_int8@bmm_w8a8
 vllm:perf_chunk_gated_delta_rule@FLA/test_chunk_gated_delta_rule_perf
 vllm:perf_chunk_gated_delta_rule_fwd@FLA/test_chunk_gated_delta_rule_fwd
-vllm:perf_chunk_gated_delta_rule_fwd_ascend@FLA/test_chunk_gated_delta_rule_ascend
-vllm:perf_deep_gemm_fp8_o_proj_ascend_vs_h100@deep_gemm_fp8_o_proj
 vllm:perf_deep_gemm_fp8_o_proj_gems_vs_vllm@deep_gemm_fp8_o_proj
-vllm:perf_deep_gemm_fp8_o_proj_int8_vs_h100@deep_gemm_fp8_o_proj
-vllm:perf_deep_gemm_fp8_o_proj_mthreads_vs_h100@deep_gemm_fp8_o_proj
 vllm:perf_dsv41_o_proj@dsv41_o_proj
 vllm:perf_flash_mla_sparse_fwd_w8a8_parallel@blas_perf_parallel
 vllm:perf_fp32_router_gemm@fp32_router_gemm
@@ -2098,16 +2079,8 @@ vllm:perf_fp8_einsum_gems_vs_vllm@fp8_einsum
 vllm:perf_fused_minimax_m3_qknorm_rope_kv_insert@fused_minimax_m3_qknorm_rope_kv_insert
 vllm:perf_fused_moe_quantfusion@fused_moe_quantfusion
 vllm:perf_fused_norm_rope@fused_norm_rope
-vllm:perf_fused_norm_rope_ascend@fused_norm_rope_ascend
-vllm:perf_fused_norm_rope_ascend_fp8_cache@fused_norm_rope_ascend
 vllm:perf_fused_norm_rope_fp8_cache@fused_norm_rope
-vllm:perf_fused_norm_rope_fp8_cache_mthreads_vs_h100@fused_norm_rope
-vllm:perf_fused_norm_rope_hygon_equivalent@fused_norm_rope
-vllm:perf_fused_norm_rope_mthreads_vs_h100@fused_norm_rope
-vllm:perf_fused_norm_rope_thead@fused_norm_rope_thead
-vllm:perf_fused_norm_rope_thead_fp8_cache@fused_norm_rope_thead
 vllm:perf_fused_recurrent_gated_delta_rule@FLA/test_fused_recurrent_gated_delta_rule
-vllm:perf_int8_einsum@int8_einsum
 vllm:perf_parallel_nsa@parallel_nsa
 vllm:perf_parallel_nsa_compression@parallel_nsa_compression
 vllm:perf_router_gemm@blas_perf_parallel
@@ -2115,11 +2088,7 @@ vllm:perf_router_gemm@router_gemm
 vllm:perf_sparse_attention@blas_perf_parallel
 vllm:perf_topk_sigmoid@topk_sigmoid
 vllm:perf_try_low_latency_gemm@try_low_latency_gemm
-vllm:perf_try_low_latency_gemm_ascend_vs_base@try_low_latency_gemm
-vllm:perf_try_low_latency_gemm_hygon_vs_base@try_low_latency_gemm
-vllm:perf_try_low_latency_gemm_mthreads@try_low_latency_gemm
 vllm:perf_try_low_latency_gemm_residual@try_low_latency_gemm
-vllm:perf_try_low_latency_gemm_thead_vs_h100@try_low_latency_gemm
 vllm:perf_try_low_latency_gemm_vs_linear@try_low_latency_gemm
 vllm:perf_try_low_latency_gemm_vs_vllm_plan@try_low_latency_gemm
 vllm:perf_vit_attention@vit_attention
@@ -2133,13 +2102,9 @@ vllm:ple_prefill_conv_perf@ple_fusion
 vllm:ple_short_conv_perf@ple_conv
 vllm:qsa_compress_groups_with_ratio_perf_bf16@qsa_compress_groups_with_ratio
 vllm:qsa_prepare@qsa_prepare
-vllm:qsa_select_paged_decode_ascend_perf_bf16@qsa_select_paged_decode
-vllm:qsa_select_paged_decode_ascend_perf_int8@qsa_select_paged_decode
 vllm:qsa_select_paged_decode_perf_bf16@qsa_select_paged_decode
 vllm:qsa_select_paged_decode_perf_fp8@qsa_select_paged_decode
 vllm:qsa_sparse_paged_attention_benchmark@qsa_sparse_paged_attention
-vllm:quant_lightning_indexer_benchmark@quant_lightning_indexer
-vllm:quant_lightning_indexer_vllm_ascend_benchmark@quant_lightning_indexer
 vllm:quantize_and_insert_k_cache@quantize_and_insert_k_cache
 vllm:qwen4_compress_norm_mrope_store_groups@qwen4_self_kernels
 vllm:qwen4_grouped_gemma_rmsnorm@qwen4_self_kernels
@@ -2157,7 +2122,6 @@ vllm:reglu@reglu
 vllm:rejection_sample_benchmark@rejection_sampler
 vllm:reshape_and_cache@reshape_and_cache
 vllm:reshape_and_cache_flash@reshape_and_cache_flash
-vllm:reshape_and_cache_flash_strided@reshape_and_cache_flash_strided
 vllm:run_kda_projection_overlap@run_kda_projection_overlap
 vllm:rwkv_ka_fusion@rwkv_ka_fusion
 vllm:rwkv_mm_sparsity@rwkv_mm_sparsity
@@ -2169,10 +2133,6 @@ vllm:silu_and_mul_quant_perf@silu_and_mul_quant
 vllm:silu_and_mul_with_clamp@silu_and_mul_with_clamp
 vllm:silu_and_mul_with_clamp_out@silu_and_mul_with_clamp
 vllm:skip_layernorm@skip_layer_norm
-vllm:sparse_attention_perf@qsa_attention
-vllm:sparse_attn_sharedkv_perf@sparse_attn_sharedkv_perf
-vllm:sparse_flash_attention_glm_perf@sparse_flash_attention
-vllm:sparse_flash_attention_perf@sparse_flash_attention
 vllm:sparse_mla_fwd_interface@sparse_mla_fwd_interface
 vllm:split_kv_compress_norm_rope_insert_sparse_attn_cutedsl@split_kv_compress_norm_rope_insert_sparse_attn_cutedsl
 vllm:stage_deepseek_v4_mega_moe_inputs_benchmark@stage_deepseek_v4_mega_moe_inputs
@@ -2192,8 +2152,6 @@ vllm:triton_scaled_mm_benchmark@triton_scaled_mm
 vllm:unpack_seq@unpack_seq
 vllm:unpack_seq_fp8@unpack_seq
 vllm:unpack_seq_int8@unpack_seq
-vllm:v2_apply_penalties@v2_apply_penalties
-vllm:v2_apply_temperature@v2_apply_temperature
 vllm:vdot_benchmark@blas_perf_parallel
 vllm:weight_norm_dim0@weight_norm
 vllm:weight_norm_dim_last@weight_norm

@@ -161,6 +161,29 @@ def test_committed_op_lists_select_from_the_inventory(tmp_path):
                for c in spec)
 
 
+def test_hopper_common_excludes_tests_skipped_on_nvidia(tmp_path):
+    inv = run_batch.load_inventory()
+    keys = {c.key for c in run_batch.resolve_selection(
+        _args(tmp_path, op_list=["hopper-common"]), inv)}
+    # gated to another vendor or a non-CUDA device (always SKIP on NVIDIA Hopper)
+    for key in (
+            "main:hygon_fp32_flash_attention_forward@flash_attention_forward",
+            "main:mm_w8a8_int8_thead@mm_w8a8_int8",
+            "main:rms_norm_w8a16_int8@rms_norm",
+            "vllm:compressor@compressor",
+            "vllm:perf_fused_norm_rope_ascend@fused_norm_rope_ascend",
+            "vllm:perf_try_low_latency_gemm_thead_vs_h100@try_low_latency_gemm",
+            "vllm:perf_int8_einsum@int8_einsum",
+            "vllm:perf_deep_gemm_fp8_o_proj_int8_vs_h100@deep_gemm_fp8_o_proj",
+            "vllm:qsa_select_paged_decode_ascend_perf_bf16@qsa_select_paged_decode",
+            "vllm:v2_apply_penalties@v2_apply_penalties"):
+        assert key not in keys
+    # still measurable on NVIDIA Hopper
+    for key in ("main:abs@abs", "main:mul_backward@mul",
+                "vllm:perf_fused_norm_rope@fused_norm_rope"):
+        assert key in keys
+
+
 MX_PROC = """\
 +---------------------------------------------------------------------------------+
 | Process:                                                                        |
