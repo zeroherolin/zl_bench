@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Rebuild the batch op inventory and refresh the shape sets against upstream.
+"""Rebuild the batch op inventory and rebuild the shape sets from the Gems repos.
 
-Statically scans test_*.py under each FlagGems repo's benchmark/ (skipping
-deprecated/ and framework harness files), including test_-prefixed subdirs
-such as test_FLA/ (op_file keeps the relative path minus prefix and suffix, so
-run_pytest.py's `benchmark/test_${OP_FILE}.py` still resolves; paths without
-the test_ prefix, e.g. models_benchmark/, are out of scope):
+Statically scans Python test files under each FlagGems repo's benchmark/
+(skipping deprecated/ and framework harness files), including all files under
+test_-prefixed subdirs such as test_FLA/ (op_file keeps the relative path minus
+prefix and suffix, so run_pytest.py's `benchmark/test_${OP_FILE}.py` still
+resolves; paths without the test_ prefix, e.g. models_benchmark/, are out of
+scope):
 
 - one inventory row per module-level test_* function: op (function name minus
   test_, run_pytest.py's OP) and op_file (file name minus test_ and .py,
@@ -22,12 +23,14 @@ the test_ prefix, e.g. models_benchmark/, are out of scope):
 
 Outputs:
   ops/inventory_<label>.csv        # repo,op,op_file,file,marked_skip,collected,op_names
-  --refresh-shapes rewrites that shape set in place (see refresh_shapes); keys
-  matching no upstream op_name move to <name>.unmatched.yaml next to it
+  --refresh-shapes rewrites that shape set from all shapes the repos define
+  (shape_collect.py: core/model yaml, class tables, hardcoded lists, baseline
+  grids, inline test assignments); --one-shape keeps one representative,
+  bounded-cost shape per key. Stale keys move to <name>.unmatched.yaml next to it
 
 Examples (scanning the two repos in REPOS by default):
   python python/gen_inventory.py --verify-collect
-  # single-shape set: --one-shape keeps one shape for keys taken from core_shapes
+  # single-shape set: --one-shape keeps one representative, bounded-cost shape per key
   python python/gen_inventory.py --refresh-shapes shape/all_ops_single.yaml --one-shape
   python python/gen_inventory.py --refresh-shapes shape/all_ops_multi.yaml
 """
@@ -45,7 +48,7 @@ from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
-from shape_set import REPOS as SHAPE_REPOS, SCOPE, VENDORS, dump_shapes, resolve, split_key
+from shape_set import REPOS as SHAPE_REPOS, VENDORS, dump_shapes, resolve, split_key
 
 PYTHON_DIR = Path(__file__).resolve().parent
 ZL_BENCH = PYTHON_DIR.parent
@@ -81,8 +84,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out-dir", type=Path, default=OPS_DIR,
                    help="inventory CSV output dir (default ops/)")
     p.add_argument("--refresh-shapes", type=Path, default=None, metavar="YAML",
-                   help="refresh this shape set in place "
-                        "(drop stale keys, sync the core_shapes base)")
+                   help="rebuild this shape set in place from the shapes found in "
+                        "the Gems repos (core/model yaml, classes, tests, baseline)")
     p.add_argument("--check-shapes", type=Path, action="append", default=None, metavar="YAML",
                    help="report keys of these shape sets that match no current op_name or "
                         "Benchmark class, or sit on the name of a test instead of its "
@@ -90,8 +93,8 @@ def parse_args() -> argparse.Namespace:
                         "Rewrites nothing, not the inventory either unless --verify-collect "
                         "or --refresh-shapes is given too; exits 1 if it finds a problem")
     p.add_argument("--one-shape", action="store_true",
-                   help="single-shape set: keys whose value equals upstream core_shapes "
-                        "(not hand-curated) keep one representative shape")
+                   help="single-shape set: keep one representative, bounded-cost shape "
+                        "per key")
     return p.parse_args()
 
 
@@ -139,6 +142,23 @@ def _op_names_in(node: ast.AST) -> Set[str]:
     derived name is recorded too.
     A false positive only keeps an unused key in the shape yaml."""
     names: Set[str] = set()
+    str_consts: Dict[str, str] = {}
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Assign) and len(sub.targets) == 1 \
+                and isinstance(sub.targets[0], ast.Name) \
+                and isinstance(sub.value, ast.Constant) \
+                and isinstance(sub.value.value, str):
+            str_consts.setdefault(sub.targets[0].id, sub.value.value)
+
+    def strings(expr: ast.AST) -> Set[str]:
+        if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+            return {expr.value}
+        if isinstance(expr, ast.Name):
+            val = str_consts.get(expr.id)
+            return {val} if val else set()
+        if isinstance(expr, ast.IfExp):
+            return strings(expr.body) | strings(expr.orelse)
+        return set()
 
     def add(name: Optional[str], backward: bool) -> None:
         if not name:
@@ -157,9 +177,9 @@ def _op_names_in(node: ast.AST) -> Set[str]:
             and kw.value.value is True
             for kw in sub.keywords)
         for kw in sub.keywords:
-            if kw.arg == "op_name" and isinstance(kw.value, ast.Constant) \
-                    and isinstance(kw.value.value, str):
-                add(kw.value.value, backward)
+            if kw.arg == "op_name":
+                for name in strings(kw.value):
+                    add(name, backward)
         func = sub.func
         is_super_init = (
             isinstance(func, ast.Attribute) and func.attr == "__init__"
@@ -169,13 +189,13 @@ def _op_names_in(node: ast.AST) -> Set[str]:
         callee = func.id if isinstance(func, ast.Name) else (
             func.attr if isinstance(func, ast.Attribute) else "")
         if is_super_init:
-            if sub.args and isinstance(sub.args[0], ast.Constant) \
-                    and isinstance(sub.args[0].value, str):
-                add(sub.args[0].value, backward)
+            if sub.args:
+                for name in strings(sub.args[0]):
+                    add(name, backward)
         elif callee.endswith("Benchmark"):
             for arg in sub.args:
-                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
-                    add(arg.value, backward)
+                for name in strings(arg):
+                    add(name, backward)
     return names
 
 
@@ -207,14 +227,37 @@ def _baseline_op_names(root: Path) -> Dict[str, str]:
 
 
 def _baseline_imports(tree: ast.AST, baseline_names: Dict[str, str]) -> Set[str]:
-    """op_names pulled in by `from baseline import <module>` imports in tree."""
+    """op_names pulled in by `from baseline import <module>` imports in tree,
+    including simple string derivations such as `workload.OP_NAME + "_fused"`."""
     found: Set[str] = set()
+    aliases: Dict[str, str] = {}
     for sub in ast.walk(tree):
         if isinstance(sub, ast.ImportFrom) and (sub.module or "").split(".")[0] == "baseline":
             for alias in sub.names:
                 name = baseline_names.get(alias.name)
                 if name:
                     found.add(name)
+                    aliases[alias.asname or alias.name] = name
+
+    def string_value(node: ast.AST) -> Optional[str]:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.Attribute) and node.attr == "OP_NAME" \
+                and isinstance(node.value, ast.Name):
+            return aliases.get(node.value.id)
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left = string_value(node.left)
+            right = string_value(node.right)
+            if left is not None and right is not None:
+                return left + right
+        return None
+
+    if aliases:
+        for sub in ast.walk(tree):
+            if isinstance(sub, ast.BinOp) and isinstance(sub.op, ast.Add):
+                value = string_value(sub)
+                if value is not None and value not in baseline_names.values():
+                    found.add(value)
     return found
 
 
@@ -224,6 +267,20 @@ def _shape_config_keys_in(tree: ast.AST) -> Set[str]:
     A benchmark such as FlagGems-vllm's ParallelW8A8BlockMatmulBenchmark reads
     its shapes from the first key of SHAPE_CONFIG_KEYS that the yaml has, so
     those keys are legitimate shape-set entries even when they match no op_name."""
+    def strings(node: ast.AST) -> Set[str]:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return {node.value}
+        if isinstance(node, ast.IfExp):
+            return strings(node.body) | strings(node.orelse)
+        if isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+            out: Set[str] = set()
+            for e in node.elts:
+                out |= strings(e)
+            return out
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            return strings(node.left) | strings(node.right)
+        return set()
+
     keys: Set[str] = set()
     for sub in ast.walk(tree):
         if isinstance(sub, (ast.Assign, ast.AnnAssign)):
@@ -231,12 +288,7 @@ def _shape_config_keys_in(tree: ast.AST) -> Set[str]:
             if not any(isinstance(t, ast.Name) and t.id.endswith("SHAPE_CONFIG_KEYS")
                        for t in targets) or sub.value is None:
                 continue
-            try:
-                value = ast.literal_eval(sub.value)
-            except (ValueError, SyntaxError):
-                continue
-            if isinstance(value, (list, tuple)):
-                keys.update(v for v in value if isinstance(v, str))
+            keys |= strings(sub.value)
     return keys
 
 
@@ -246,11 +298,13 @@ def scan_repo(label: str, root: Path) -> Tuple[List[Dict[str, str]], Set[str]]:
     baseline_names = _baseline_op_names(root)
     rows: List[Dict[str, str]] = []
     op_names_all: Set[str] = set()
-    for path in sorted(bench.rglob("test_*.py")):
+    for path in sorted(bench.rglob("*.py")):
         rel = path.relative_to(bench)
-        # Only test_-prefixed paths (top-level test_x.py and test_XXX/ subdirs),
-        # so "benchmark/test_" + op_file + ".py" rebuilds the path.
-        if not str(rel).startswith("test_") or rel.name in HARNESS_TEST_FILES:
+        # Only test_-prefixed paths (top-level test_x.py and files under
+        # test_XXX/ subdirs), so "benchmark/test_" + op_file + ".py" rebuilds
+        # the path.
+        if not str(rel).startswith("test_") or rel.name in HARNESS_TEST_FILES \
+                or "deprecated" in rel.parts:
             continue
         try:
             tree = ast.parse(path.read_text())
@@ -351,126 +405,99 @@ def _core_shapes(repos: List[Tuple[str, Path]]) -> List[Tuple[str, dict]]:
 
 def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, Path]],
                    one_shape: bool = False,
-                   names_by_repo: Optional[Dict[str, Set[str]]] = None) -> None:
-    """Refresh a shape set in place, on top of each repo's core_shapes.yaml.
+                   names_by_repo: Optional[Dict[str, Set[str]]] = None,
+                   repo_shapes=None) -> None:
+    """Rewrite a shape set from the shapes the Gems repos actually define.
 
-    Upstream set_shapes falls back op_name key -> MRO class-name key
-    (BlasBenchmark etc.) -> base-class DEFAULT_SHAPES (1-D). --shape_file
-    replaces core_shapes.yaml instead of layering on it, so without the
-    class-name keys BLAS-style ops expecting (B, M, N, K) would fall to the 1-D
-    default and fail to unpack. Hence every core_shapes.yaml key missing here
-    (class-name and op keys alike) is merged in verbatim; existing entries win,
-    main merges before vllm (first one wins). Keys coming from core_shapes are
-    never stale, and each refresh picks up upstream's current values.
+    Every shape source under benchmark/ is collected statically (see
+    shape_collect.py): core_shapes.yaml, model(s)_shapes/*.yaml, class
+    DEFAULT_SHAPES, set_shapes()/set_more_shapes()/get_input_iter()/__init__
+    shape tables, dataclass test params, baseline grids and `.shapes = ...`
+    assignments in test functions. Shapes are attributed to op_names, class
+    names and SHAPE_CONFIG_KEYS keys; classes that share an op_name with an
+    incompatible shape schema keep their own class-name entry (the runtime
+    shape_override plugin resolves those by class key). Keys whose schema
+    conflicts across the two repos are scoped `<repo>:<key>`.
 
-    The set serves both repos, and a core_shapes key of one repo may mean something
-    else in the other: fused_recurrent_gated_delta_rule is a sequence length in
-    FlagGems and a case name in FlagGems-vllm, and whichever benchmark is handed the
-    other's entry fails to unpack it. With names_by_repo (the op_names and Benchmark
-    class names of each repo) a merged key is scoped to its repo, `<repo>:<key>`
-    (shape_set.py), when sharing it would change what the other repo runs:
+    one_shape keeps one representative, bounded-cost shape per key
+    (shape_collect.pick_single_shape) for the single-shape set. Stale keys that
+    match no upstream shape name move to <name>.unmatched.yaml next to it.
+    """
+    import shape_collect as sc
 
-    - the other repo uses the name too, but its core_shapes has no such key;
-    - both define the key, with different shapes: the first repo keeps the plain
-      key, the other gets a scoped one.
+    if repo_shapes is None:
+        repo_shapes = {label: sc.collect_repo(label, root) for label, root in repos}
+    labels = [label for label, _ in repos]
+    merged = sc.merge_repo_entries(repo_shapes, order=labels)
 
-    A key the set already has keeps its form, plain or scoped: only a key merged in
-    for the first time is scoped, so a refresh never changes which repo an existing
-    entry drives.
+    allowed = set(valid_op_names)
+    if names_by_repo:
+        for names in names_by_repo.values():
+            allowed |= names
+    for shapes in repo_shapes.values():
+        allowed |= shapes.class_names | set(shapes.core_yaml) | set(shapes.profile_yaml)
+    for _label, core in _core_shapes(repos):
+        allowed |= set(core)
 
-    one_shape: keys whose value equals upstream's (merged in, or copied
-    unchanged) keep only shape ONE_SHAPE_INDEX, so ops falling back to a
-    class-name key run one shape too. Curated entries are left alone."""
     data = yaml.safe_load(path.read_text()) or {}
-    core_maps = _core_shapes(repos)
-    core = dict(core_maps)
-    core_keys = {k for _, m in core_maps for k in m}
-    names = names_by_repo or {}
+    kept: Dict[str, dict] = {}
+    dropped_invalid: Dict[str, dict] = {}
+    for key, entry in merged.items():
+        name = split_key(key)[1]
+        if name not in allowed:
+            dropped_invalid[key] = entry
+            continue
+        item = {"shapes": list(entry["shapes"])}
+        desc = entry.get("shape_desc")
+        if desc is None and isinstance(data.get(key), dict):
+            desc = data[key].get("shape_desc")
+        if desc is not None:
+            item["shape_desc"] = desc
+        if one_shape:
+            picked = sc.pick_single_shape(item["shapes"])
+            if picked is None:
+                continue
+            item["shapes"] = [picked]
+        kept[key] = item
 
-    def _scope_parts(scope):
-        return tuple(p for p in str(scope).split("@") if p)
-
-    def _valid_scope(scope) -> bool:
-        if scope is None:
-            return True
-        parts = _scope_parts(scope)
-        return bool(parts) and all(p in REPOS or p in VENDORS for p in parts)
-
-    def valid(key) -> bool:
-        scope, name = split_key(key)
-        if scope is None:
-            return name in valid_op_names
-        if not _valid_scope(scope):
-            return False
-        parts = _scope_parts(scope)
-        repo_parts = [p for p in parts if p in REPOS]
-        if len(repo_parts) == 1:
-            r = repo_parts[0]
-            return r in core and (name in names.get(r, valid_op_names) or name in core[r])
-        return (name in valid_op_names or name in core_keys
-                or any(name in names.get(r, ()) for r in REPOS))
-
-    def from_core(key) -> bool:
-        scope, name = split_key(key)
-        if scope is None:
-            return name in core_keys
-        parts = _scope_parts(scope)
-        repo_parts = [p for p in parts if p in REPOS]
-        if len(parts) == 1 and len(repo_parts) == 1:
-            return name in core.get(repo_parts[0], ())
-        return False
-
-    kept = {k: v for k, v in data.items() if valid(k)}
-    dropped = {k: v for k, v in data.items() if not valid(k) and not from_core(k)}
-    merged: Dict[str, str] = {}  # plain key -> the repo whose core_shapes it was merged from
-    for label, m in core_maps:
-        others = [o for o, _ in core_maps if o != label]
-        for key, val in m.items():
-            if key in merged:
-                if core[merged[key]][key] != val:
-                    kept.setdefault(f"{label}{SCOPE}{key}", val)  # same key, other shapes
-            elif key in kept:
-                pass  # an entry of the set wins
-            elif key not in data and any(key in names.get(o, ()) and key not in core[o]
-                                         for o in others):
-                kept.setdefault(f"{label}{SCOPE}{key}", val)  # the other repo means something else
-            else:
-                kept[key] = val
-                merged[key] = label
-    if one_shape:
-        for key, val in kept.items():
-            scope, name = split_key(key)
-            # same precedence as the merge: the first repo's value is upstream's for a plain key
-            upstream = [m[name] for label, m in core_maps if name in m and scope in (None, label)]
-            shapes = val.get("shapes") if isinstance(val, dict) else None
-            if upstream and val == upstream[0] and shapes and len(shapes) > 1:
-                kept[key] = dict(val, shapes=[shapes[min(ONE_SHAPE_INDEX, len(shapes) - 1)]])
+    merged_names = {split_key(k)[1] for k in merged}
+    stale = {k: v for k, v in data.items()
+             if k not in kept and split_key(k)[1] not in merged_names}
+    replaced = sorted(k for k in data if k not in kept and split_key(k)[1] in merged_names)
 
     header = ("# Maintained by gen_inventory.py --refresh-shapes.\n"
-              "# Top-level keys: FlagGems op_name or Benchmark class name (upstream's\n"
-              "# fallback chain); ops with neither use their base-class DEFAULT_SHAPES.\n"
+              "# Top-level keys: FlagGems op_name, Benchmark class name or extra shape key\n"
+              "# (SHAPE_CONFIG_KEYS / model profile); shapes are collected from the\n"
+              "# Gems repos (core_shapes.yaml, model(s)_shapes/*.yaml and benchmark\n"
+              "# classes/tests, including hardcoded lists and baseline grids).\n"
               "# A key may be scoped to a repo (`vllm:<name>`), a vendor\n"
               "# (`metax:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <\n"
               "# repo < vendor < repo@vendor; see shape_set.py.\n"
-              "# Keys other than the curated ones come from upstream core_shapes.yaml"
-              + (" (one shape kept)" if one_shape else "") + ".\n")
+              + ("# One representative, bounded-cost shape per key.\n"
+                 if one_shape else "# All shapes found in the repos.\n"))
     path.write_text(header + dump_shapes(kept))
-    if dropped:
+    if stale:
         unmatched = path.with_name(f"{path.stem}.unmatched.yaml")
         unmatched.write_text(
-            f"# {len(dropped)} keys of {path.name} match no upstream op_name: map renamed\n"
-            "# ops to their new name and move them back, delete the rest.\n"
-            + dump_shapes(dropped))
-        print(f"[gen] shapes: kept {len(kept)}, moved out {len(dropped)} -> {unmatched}")
+            f"# {len(stale)} keys of {path.name} match no name the repos define: map\n"
+            "# renamed ops to their new name and move them back, delete the rest.\n"
+            + dump_shapes(stale))
+        print(f"[gen] shapes: kept {len(kept)}, moved out {len(stale)} -> {unmatched}")
     else:
         print(f"[gen] shapes: all {len(kept)} keys valid")
+    if dropped_invalid:
+        print(f"[gen] shapes: dropped {len(dropped_invalid)} key(s) with no matching name: "
+              + ", ".join(sorted(dropped_invalid)[:10])
+              + (" ..." if len(dropped_invalid) > 10 else ""))
+    if replaced:
+        print(f"[gen] shapes: {len(replaced)} superseded key(s): "
+              + ", ".join(replaced[:10]) + (" ..." if len(replaced) > 10 else ""))
     scoped = sorted(k for k in kept if split_key(k)[0] is not None)
     if scoped:
         print(f"[gen] shapes: {len(scoped)} key(s) are scoped: {', '.join(scoped)}")
-    # Coverage note: op_names without an entry run upstream's default shapes.
-    uncovered = valid_op_names - {split_key(k)[1] for k in kept}
-    print(f"[gen] shapes: {len(uncovered)} of {len(valid_op_names)} upstream op_names "
-          "have no entry (upstream default shapes)")
+    total_shapes = sum(len(v.get("shapes") or []) for v in kept.values())
+    print(f"[gen] shapes: {total_shapes} shape(s) over {len(kept)} keys"
+          + (" (one per key)" if one_shape else ""))
 
 
 def _benchmark_modules(repos: List[Tuple[str, Path]]):
@@ -552,6 +579,16 @@ def check_shapes(paths: Sequence[Path], valid_op_names: Set[str], repos: List[Tu
         core = root / "benchmark" / "core_shapes.yaml"
         if core.is_file():
             core_keys |= set(yaml.safe_load(core.read_text()) or {})
+        for dname in ("models_shapes", "model_shapes"):
+            d = root / "benchmark" / dname
+            if not d.is_dir():
+                continue
+            for path in sorted(d.glob("*.yaml")):
+                try:
+                    core_keys |= set(yaml.load(path.read_text(),
+                                               Loader=yaml.CSafeLoader) or {})
+                except Exception:
+                    continue
     known = set(valid_op_names) | classes | core_keys
     users = hardcoded_shape_users(repos)
     problems = 0

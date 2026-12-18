@@ -102,15 +102,60 @@ def _as_upstream(shapes) -> list:
     return [tuple(s) if isinstance(s, (list, tuple)) else s for s in shapes]
 
 
+def _elem_kind(value):
+    if isinstance(value, bool):
+        return "bool"
+    if isinstance(value, (int, float)):
+        return "num"
+    if isinstance(value, str):
+        return "str"
+    if isinstance(value, (list, tuple)):
+        return "list"
+    if value is None:
+        return "none"
+    return "other"
+
+
+def _shape_sig(shape):
+    if isinstance(shape, (list, tuple)):
+        return (len(shape), tuple(sorted({_elem_kind(x) for x in shape})))
+    return ("scalar", _elem_kind(shape))
+
+
+def _entries_overlap(a, b):
+    """Whether two shape entries describe the same shape structure at all."""
+    sa = {_shape_sig(s) for s in a.get("shapes") or []}
+    sb = {_shape_sig(s) for s in b.get("shapes") or []}
+    return bool(sa & sb)
+
+
+def _class_entry_for(cls, op_entry):
+    """A class-name entry that takes precedence over the op_name entry.
+
+    The op_name key is normally authoritative, but two benchmark classes can share
+    an op_name with incompatible shape schemas (e.g. MetaXLinearPolicyBenchmark's
+    (m, n, k, bias) vs BlasBenchmark's (B, M, N, K) for `linear`). In that case the
+    class-name key carries the benchmark's own shapes. Entry names in _CLASS_ENTRY_FIRST
+    always win when present."""
+    class_entry = _yaml_entry(cls.__name__)
+    if class_entry is None:
+        return None, None
+    if cls.__name__ in _CLASS_ENTRY_FIRST:
+        return class_entry, cls.__name__
+    if op_entry is not None and not _entries_overlap(class_entry, op_entry):
+        return class_entry, cls.__name__
+    return None, None
+
+
 def _entry_for(bench):
     """The yaml entry a benchmark takes its shapes from: its op_name key, except
-    for the class-key-first benchmarks above."""
-    cls_name = type(bench).__name__
-    if cls_name in _CLASS_ENTRY_FIRST:
-        entry = _yaml_entry(cls_name)
-        if entry is not None:
-            return entry
-    return _yaml_entry(getattr(bench, "op_name", None))
+    for class-key-first entries (explicitly listed, or structurally disjoint from
+    the op_name entry)."""
+    op_entry = _yaml_entry(getattr(bench, "op_name", None))
+    cls_entry, _key = _class_entry_for(type(bench), op_entry)
+    if cls_entry is not None:
+        return cls_entry
+    return op_entry
 
 
 def _apply_entry(self) -> None:
@@ -340,13 +385,13 @@ def _shape_source(name, cls, have, test_name: str):
     set has no entry for most ops, and flagging each would bury the cases above
     (gen_inventory.py --check-shapes lists the hardcoded ones worth an entry).
     """
-    class_first = (_yaml_entry(cls.__name__)
-                   if cls.__name__ in _CLASS_ENTRY_FIRST else None)
+    op_entry = _yaml_entry(name)
+    class_first, class_key = _class_entry_for(cls, op_entry)
     if class_first is not None:
         own = None
-        key = cls.__name__
+        key = class_key
     else:
-        own = _yaml_entry(name)
+        own = op_entry
         key = name if own else next((c.__name__ for c in cls.__mro__ if _yaml_entry(c.__name__)), None)
     wrong_name = None
     if not own and test_name != name and _yaml_entry(test_name):

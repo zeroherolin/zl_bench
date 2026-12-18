@@ -110,12 +110,12 @@ def test_refresh_shapes(tmp_path):
     }))
     gen.refresh_shapes(shapes, {"curated"}, [("main", repo)], one_shape=True)
     out = yaml.safe_load(shapes.read_text())
-    assert out["curated"] == {"shapes": [[7, 7]]}            # curated entry wins
-    assert out["BlasBenchmark"]["shapes"] == [[3, 4, 5, 6]]  # base key, one shape kept
+    # the repo's shapes replace the old file; one representative shape is kept
+    assert out["curated"] == {"shapes": [[3]]}
+    assert out["BlasBenchmark"]["shapes"] == [[3, 4, 5, 6]]
     assert "renamed_op" not in out
     unmatched = yaml.safe_load((tmp_path / "set.unmatched.yaml").read_text())
     assert unmatched == {"renamed_op": {"shapes": [[1]]}}
-
 
 def _repo(tmp_path, op_names=(), class_names=(), core_keys=()):
     """A minimal repo whose benchmark/ declares the given op_names, classes and core shapes."""
@@ -240,32 +240,32 @@ def _core_repo(tmp_path, label, core, op_names=(), class_names=()):
     return label, repo
 
 
-def test_refresh_scopes_a_key_the_other_repo_means_differently(tmp_path):
-    # vllm's core_shapes has `recurrent` as a case name; main has a benchmark of that
-    # op_name that takes a sequence length and no core_shapes key. Handing main the
-    # entry breaks it, withholding it breaks vllm: the key is scoped to vllm.
-    main = _core_repo(tmp_path, "main", {"shared": {"shapes": [[1]]}}, op_names=["recurrent", "shared"])
+def test_refresh_scopes_incompatible_shapes_between_repos(tmp_path):
+    # main's recurrent takes a numeric shape, vllm's a case name: sharing one key
+    # would hand each repo the other's shape structure, so vllm gets a scoped key.
+    main = _core_repo(tmp_path, "main", {"shared": {"shapes": [[1]]},
+                                         "recurrent": {"shapes": [[16]]}},
+                      op_names=["recurrent", "shared"])
     vllm = _core_repo(tmp_path, "vllm", {"recurrent": {"shapes": [["decode1"], ["decode16"]]},
-                                             "shared": {"shapes": [[1]]}, "only_vllm": {"shapes": [[9]]}},
+                                         "shared": {"shapes": [[1]]},
+                                         "only_vllm": {"shapes": [[9]]}},
                       op_names=["recurrent", "shared", "only_vllm"])
     names = {"main": {"recurrent", "shared"}, "vllm": {"recurrent", "shared", "only_vllm"}}
     path = tmp_path / "set.yaml"
     path.write_text("shared:\n  shapes:\n  - [7]\n")
     gen.refresh_shapes(path, {"recurrent", "shared", "only_vllm"}, [main, vllm], names_by_repo=names)
     out = yaml.safe_load(path.read_text())
+    assert out["recurrent"] == {"shapes": [[16]]}
     assert out["vllm:recurrent"] == {"shapes": [["decode1"], ["decode16"]]}
-    assert "recurrent" not in out
-    assert out["only_vllm"] == {"shapes": [[9]]}  # nobody else uses the name: a plain key
-    assert out["shared"] == {"shapes": [[7]]}  # the set's own entry wins
-    assert shape_set.resolve(out, "main").get("recurrent") is None
+    assert out["only_vllm"] == {"shapes": [[9]]}
+    assert out["shared"] == {"shapes": [[1]]}
+    assert shape_set.resolve(out, "main")["recurrent"]["shapes"] == [[16]]
     assert shape_set.resolve(out, "vllm")["recurrent"]["shapes"][0] == ["decode1"]
-    # a second refresh changes nothing
     before = path.read_text()
     gen.refresh_shapes(path, {"recurrent", "shared", "only_vllm"}, [main, vllm], names_by_repo=names)
     assert path.read_text() == before
 
-
-def test_refresh_scopes_a_key_both_repos_define_differently(tmp_path):
+def test_refresh_scopes_differing_shapes_between_repos(tmp_path):
     main = _core_repo(tmp_path, "main", {"bmm": {"shapes": [[1, 1024]]}}, op_names=["bmm"])
     vllm = _core_repo(tmp_path, "vllm", {"bmm": {"shapes": [[2, 64], [4, 129], [8, 8]]}}, op_names=["bmm"])
     names = {"main": {"bmm"}, "vllm": {"bmm"}}
@@ -273,9 +273,8 @@ def test_refresh_scopes_a_key_both_repos_define_differently(tmp_path):
     path.write_text("")
     gen.refresh_shapes(path, {"bmm"}, [main, vllm], one_shape=True, names_by_repo=names)
     out = yaml.safe_load(path.read_text())
-    assert out["bmm"] == {"shapes": [[1, 1024]]}  # the first repo keeps the plain key
-    assert out["vllm:bmm"] == {"shapes": [[8, 8]]}  # the other its own, one shape kept
-
+    assert out["bmm"] == {"shapes": [[1, 1024]]}       # main keeps the plain key
+    assert out["vllm:bmm"] == {"shapes": [[4, 129]]}   # vllm's own list, one shape kept
 
 def test_refresh_keeps_the_form_of_a_key_the_set_already_has(tmp_path):
     # `Chunk` is a class in both repos and a core_shapes key of main only. The set

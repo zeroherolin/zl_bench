@@ -203,7 +203,7 @@ The sweep runs on N visible devices and the measurement remains serial on one de
 
 ### Shape sets
 
-`shape/all_ops_single.yaml` (one shape per op; default of `run_batch.py`) and `shape/all_ops_multi.yaml` (multi-shape; default of `run_pytest.py`) map op_names or Benchmark class names to shapes.
+`shape/all_ops_single.yaml` (one representative, bounded-cost shape per key; default of `run_batch.py`) and `shape/all_ops_multi.yaml` (every shape the Gems repos define; default of `run_pytest.py`) map op_names, Benchmark class names and extra shape keys to shapes. Both sets are shared by the two repos and all target platforms.
 
 ```yaml
 softmax:
@@ -212,8 +212,10 @@ softmax:
   - [64, 512, 512]
 ```
 
-- Keys may be scoped: `vllm:<name>`, `metax:<name>`, or `vllm@mthreads:<name>` (precedence plain < repo < vendor < repo@vendor). `run_pytest.py` resolves scopes into the run's archived `shapes.yaml`.
-- Both shipped sets include upstream `core_shapes.yaml` keys; ops without an entry fall back to upstream's shapes (all hardcoded shapes for benchmarks that ignore the yaml).
+- Sources are collected statically from FlagGems and FlagGems-vllm: `core_shapes.yaml`, `model(s)_shapes/*.yaml`, class/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` shape tables, `TestParam`/dataclass grids, baseline workload grids and `bench.shapes = ...` assignments in tests. Shapes not found in the repos are not added.
+- Single-shape selection estimates work as the product of tensor dimensions (nested shapes sum tensors) and keeps the largest shape within `2**24` elements, or the smallest if every shape is larger.
+- Keys may be scoped: `vllm:<name>`, `metax:<name>`, or `vllm@mthreads:<name>` (precedence plain < repo < vendor < repo@vendor). A key defined identically by both repos stays plain; a key whose shape list differs is repo-scoped (`vllm:<name>`). `run_pytest.py` resolves scopes into the run's archived `shapes.yaml`.
+- Two classes sharing an op_name with incompatible shape schemas keep their own class-name entries; the override plugin takes the class key when its shape schema is disjoint from the op_name entry, and the op_name entry otherwise.
 - Logs report the shape source and print `SHAPE_KEYS_UNUSED` on a mismatch; `gen_inventory.py --check-shapes` validates sets offline. Details: [shape override](docs/design.md#shape-override).
 
 Plugins are loaded by `python/run_pytest.py` as a `PLUGINS` list; each plugin and when to disable it is documented in [docs/design.md](docs/design.md#plugins).
@@ -270,6 +272,7 @@ zl_bench/
 │   ├── ab_stats.py           statistical tests and per-row verdicts
 │   ├── ir_gate.py            offline binary-diff gate
 │   ├── gen_inventory.py      inventory and shape-set maintenance
+│   ├── shape_collect.py      static shape collection from the Gems repos
 │   ├── shape_set.py          repo/vendor shape-set resolution
 │   ├── batch_summary.py      batch result summaries
 │   ├── parallel_warmup.py    parallel autotune sweep

@@ -203,7 +203,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 
 ### shape 集
 
-`shape/all_ops_single.yaml`（每个算子一个 shape，`run_batch.py` 默认）与 `shape/all_ops_multi.yaml`（多 shape，`run_pytest.py` 默认）顶层键为 op_name 或 Benchmark 类名。
+`shape/all_ops_single.yaml`（每个键一个代表性、耗时受控的 shape，`run_batch.py` 默认）与 `shape/all_ops_multi.yaml`（Gems 仓库里能收集到的全部 shape，`run_pytest.py` 默认）顶层键为 op_name、Benchmark 类名或额外 shape 键；两个仓库和所有目标平台共用同一份集合。
 
 ```yaml
 softmax:
@@ -212,8 +212,10 @@ softmax:
   - [64, 512, 512]
 ```
 
-- 键可加限定：`vllm:<name>`、`metax:<name>` 或 `vllm@mthreads:<name>`（优先级 普通 < 仓库 < 厂商 < 仓库@厂商）；`run_pytest.py` 解析后写入本次运行的 `shapes.yaml`。
-- 两个内置集合都包含上游 `core_shapes.yaml` 的键；没有条目的算子回退到上游 shape（写死 shape 的 benchmark 会跑全部内置 shape）。
+- shape 全部从 FlagGems 与 FlagGems-vllm 静态收集：`core_shapes.yaml`、`model(s)_shapes/*.yaml`、类属性/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` 中的 shape 表、`TestParam`/dataclass 网格、baseline workload 网格，以及测试函数里直接写的 `bench.shapes = ...`。仓库里没有的 shape 不会加入。
+- single 集合按张量维数乘积估算工作量（嵌套 shape 按各张量求和），取不超过 `2**24` 的最大 shape；全部超出时取最小的。
+- 键可加限定：`vllm:<name>`、`metax:<name>` 或 `vllm@mthreads:<name>`（优先级 普通 < 仓库 < 厂商 < 仓库@厂商）。两个仓库定义完全相同的键保持普通键；shape 列表不同的键按仓库限定（`vllm:<name>`）。`run_pytest.py` 解析后写入本次运行的 `shapes.yaml`。
+- 共享同一 op_name 但 shape schema 互斥的两个类各自保留类名键；覆盖插件在类名键与 op_name 键 schema 互斥时优先类名键，否则用 op_name 键。
 - 日志会打印 shape 来源，来源不符时打印 `SHAPE_KEYS_UNUSED`；可用 `gen_inventory.py --check-shapes` 离线校验。详见[shape 覆盖](docs/design.zh-CN.md#shape-覆盖)。
 
 插件由 `python/run_pytest.py` 的 `PLUGINS` 列表加载；各插件作用及关闭时机见 [docs/design.zh-CN.md](docs/design.zh-CN.md#插件)。
@@ -270,6 +272,7 @@ zl_bench/
 │   ├── ab_stats.py           统计检验与逐行判定
 │   ├── ir_gate.py            离线二进制差异门控
 │   ├── gen_inventory.py      算子清单与 shape 集维护
+│   ├── shape_collect.py      从 Gems 仓库静态收集 shape
 │   ├── shape_set.py          仓库/厂商 shape 集解析
 │   ├── batch_summary.py      批量结果汇总
 │   ├── parallel_warmup.py    并行 autotune sweep

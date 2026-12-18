@@ -279,3 +279,36 @@ def test_scalar_shapes_are_compared_the_way_upstream_reads_them(monkeypatch, cap
 
 def test_no_shape_file_is_silent(monkeypatch, capsys):
     assert _report(monkeypatch, capsys, {}, _hardcoded("mm", [(9, 9)])) == ""
+
+
+def test_incompatible_class_entry_wins_over_op_entry(monkeypatch):
+    # Same op_name, different shape schemas: MetaX's linear policy benchmark takes
+    # (m, n, k, bias-flag) while Blas' linear takes (B, M, N, K). The class entry
+    # carries the benchmark's own schema and must win over the shared op key.
+    entries = {
+        "linear": {"shapes": [[2, 384, 384, 384]]},
+        "MetaXLinearPolicyBenchmark": {"shapes": [[1, 3072, 1024, False]]},
+        "LinearBenchmark": {"shapes": [[4, 1, 1024, 4096]]},
+    }
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class MetaXLinearPolicyBenchmark(FakeBenchmark):
+        pass
+
+    b = MetaXLinearPolicyBenchmark("linear", [(9, 9, 9, 9)])
+    b.shapes = [(9, 9, 9, 9)]
+    plugin._apply_entry(b)
+    assert b.shapes == [(1, 3072, 1024, False)]
+    source, problem = plugin._shape_source(
+        "linear", MetaXLinearPolicyBenchmark, [plugin._freeze(s) for s in b.shapes], "")
+    assert "class key 'MetaXLinearPolicyBenchmark'" in source and problem is None
+
+    # A compatible class entry (same schema, e.g. LinearBenchmark) still defers to
+    # the shared op_name entry, which holds the op's full shape set.
+    class LinearBenchmark(FakeBenchmark):
+        pass
+
+    b2 = LinearBenchmark("linear", [(9, 9, 9, 9)])
+    b2.shapes = [(9, 9, 9, 9)]
+    plugin._apply_entry(b2)
+    assert b2.shapes == [(2, 384, 384, 384)]

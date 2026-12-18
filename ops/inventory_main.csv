@@ -1799,7 +1799,7 @@ main,tril_out_transposed,tril,benchmark/test_tril.py,,yes,tril_out
 main,tril_out_sliced,tril,benchmark/test_tril.py,,yes,tril_out
 main,tril_inplace,tril,benchmark/test_tril.py,,yes,tril_
 main,trilinear,trilinear,benchmark/test_trilinear.py,,yes,trilinear
-main,trilinear_out,trilinear,benchmark/test_trilinear.py,,yes,
+main,trilinear_out,trilinear,benchmark/test_trilinear.py,,yes,_trilinear_out;trilinear_out
 main,trilinear_backward,trilinear,benchmark/test_trilinear.py,,yes,trilinear_backward
 main,triplet_margin_loss,triplet_margin_loss,benchmark/test_triplet_margin_loss.py,,yes,triplet_margin_loss
 main,triton_lighting_indexer_k_tiled_interface,triton_lighting_indexer_k_tiled_interface,benchmark/test_triton_lighting_indexer_k_tiled_interface.py,,yes,triton_lighting_indexer_k_tiled_interface
