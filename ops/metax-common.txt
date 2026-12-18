@@ -2,9 +2,9 @@
 # One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
 # Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
 # Excludes MetaX-only tests (metax-spec.txt), upstream MetaX-excluded benchmark files,
-# upstream MetaX-unsupported operators, and tests whose every case upstream skips on MetaX.
-# Tests with only some cases skipped stay in the list. Shapes are shared;
-# environment baselines are wired by run_pytest.py.
+# upstream MetaX-unsupported operators, and tests whose every case skips on MetaX
+# (pytest skip marks or runtime skips in bodies/helpers). Partial skips stay in the list.
+# Shapes are shared; environment baselines are wired by run_pytest.py.
 
 main:Concat@Concat
 main:_aminmax@aminmax
@@ -219,8 +219,6 @@ main:batch_norm_no_update@batch_norm_no_update
 main:batch_norm_stats@batch_norm_stats
 main:batch_norm_update_stats@batch_norm_update_stats
 main:batch_norm_with_update@batch_norm_with_update
-main:beam_search_score@beam_search_score
-main:beam_search_score_@beam_search_score
 main:benchmark_fused_recurrent_gated_delta_rule_fwd@fused_recurrent_gated_delta_rule_fwd
 main:benchmark_histogramdd@histogramdd
 main:benchmark_nanmean@nanmean
@@ -492,7 +490,6 @@ main:dot_backward@dot_backward
 main:dropout@dropout
 main:dropout_@dropout_
 main:dstack_perf@dstack
-main:dswiglu@dswiglu
 main:dunder_or_scalar@dunder_or
 main:dunder_or_tensor@dunder_or
 main:efficientzerotensor@efficientzerotensor
@@ -1089,9 +1086,7 @@ main:mkldnn_rnn_layer@mkldnn_rnn_layer
 main:mm@mm
 main:mm_out@mm
 main:mm_self_transpose_benchmark@mm
-main:mm_w8a8_fp8@mm_w8a8_fp8
 main:mm_w8a8_int8@mm_w8a8_int8
-main:mm_w8a8_int8_thead@mm_w8a8_int8
 main:moe_load_balance_loss_benchmark@moe_load_balance_loss
 main:moveaxis@moveaxis
 main:moveaxis_intlist@moveaxis
@@ -1187,6 +1182,8 @@ main:new_zeros_with_same_feature_meta@new_zeros_with_same_feature_meta
 main:nextafter@nextafter
 main:nextafter_@nextafter
 main:nextafter_@nextafter_
+main:nll_loss2d_backward@nll_loss2d
+main:nll_loss2d_forward@nll_loss2d
 main:nll_loss_backward@nll_loss
 main:nll_loss_forward@nll_loss
 main:nll_loss_nd_backward@nll_loss_nd
@@ -1272,7 +1269,6 @@ main:perf_scaled_dot_product_flash_attention_backward@flash_attention_backward
 main:perf_sobol_engine_draw@sobol_engine_draw
 main:perf_sort@sort
 main:perf_sort_stable@sort
-main:perf_sparse_attention@blas_perf_parallel
 main:perf_stft@stft
 main:perf_stft_center@stft
 main:perf_underscore_sobol_engine_draw@underscore_sobol_engine_draw
@@ -1674,6 +1670,7 @@ main:sspaddmm_out@sspaddmm
 main:stack@stack
 main:standard_gamma@standard_gamma
 main:standard_gamma_grad@standard_gamma_grad
+main:std_dim@std
 main:std_mean@std_mean
 main:std_mean_backward@std_mean
 main:std_mean_correction@std_mean
@@ -1784,6 +1781,7 @@ main:unsafe_index_put_acc_false@unsafe_index_put
 main:unsafe_index_put_acc_true@unsafe_index_put
 main:unsafe_masked_index@unsafe_masked_index
 main:unsafe_masked_index_put_accumulate@unsafe_masked_index_put_accumulate
+main:upsample_bicubic2d_aa_backward@upsample_bicubic2d_aa
 main:upsample_bicubic2d_backward@upsample_bicubic2d_backward
 main:upsample_bicubic2d_backward_grad_input@upsample_bicubic2d_backward
 main:upsample_bilinear2d@upsample_bilinear2d
@@ -1874,8 +1872,6 @@ vllm:apply_bad_words@bad_words
 vllm:apply_grammar_bitmask@apply_grammar_bitmask
 vllm:apply_logit_bias_latency@logit_bias
 vllm:apply_rotary_pos_emb@apply_rotary_pos_emb
-vllm:beam_search_score@beam_search_score
-vllm:beam_search_score_@beam_search_score
 vllm:bf16_paged_mqa_logits@bf16_paged_mqa_logits
 vllm:bincount@bincount
 vllm:bincount_weighted@bincount
@@ -1885,7 +1881,6 @@ vllm:cast_sigmoid@cast_sigmoid
 vllm:chunk_gdn2@FLA/test_chunk_gdn2
 vllm:chunk_kda_fwd@chunk_kda
 vllm:chunk_kda_fwd@chunk_kda_fwd
-vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda
 vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda_fwd_with_cumulative_g
 vllm:chunk_kda_intra_token_parallel@FLA/test_chunk_kda_intra_token_parallel
 vllm:chunk_kda_with_fused_gate_fwd@chunk_kda
@@ -1907,7 +1902,6 @@ vllm:flash_mla@flash_mla
 vllm:flash_mla_with_kvcache@flash_mla_with_kvcache
 vllm:fp8_fp4_paged_mqa_logits@fp8_fp4_paged_mqa_logits
 vllm:fused_add_rms_norm@fused_add_rms_norm
-vllm:fused_allreduce_rms_norm_benchmark@fused_allreduce_rms_norm
 vllm:fused_deepseek_v4_kv_rope_insert@fused_deepseek_v4_kv_rope_insert
 vllm:fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_bf16_insert@fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_bf16_insert
 vllm:fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_fp8_insert@fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_fp8_insert
@@ -1967,10 +1961,6 @@ vllm:mamba_mixer2_032@mamba_mixer2
 vllm:mamba_mixer_perf@mamba_mixer
 vllm:marlin_gemm@marlin_gemm
 vllm:matmul_persistent_benchmark@matmul_persistent
-vllm:megamhc@megamhc
-vllm:megamoe@megamoe
-vllm:megapreattention@megapreattention
-vllm:megapreattention_ppu@megapreattention
 vllm:mhc_bwd@mhc
 vllm:mhc_post@mhc
 vllm:mhc_post_layout_e2e@mhc_post_layout
@@ -2008,14 +1998,10 @@ vllm:perf_parallel_nsa@parallel_nsa
 vllm:perf_parallel_nsa_compression@parallel_nsa_compression
 vllm:perf_router_gemm@blas_perf_parallel
 vllm:perf_router_gemm@router_gemm
-vllm:perf_sparse_attention@blas_perf_parallel
 vllm:perf_topk_sigmoid@topk_sigmoid
-vllm:perf_try_low_latency_gemm@try_low_latency_gemm
 vllm:perf_try_low_latency_gemm_residual@try_low_latency_gemm
 vllm:perf_try_low_latency_gemm_vs_linear@try_low_latency_gemm
-vllm:perf_try_low_latency_gemm_vs_vllm_plan@try_low_latency_gemm
 vllm:perf_vit_attention@vit_attention
-vllm:perf_w8a8_block_fp8_matmul_deepgemm@blas_perf_parallel
 vllm:perf_w8a8_block_matmul@blas_perf_parallel
 vllm:perf_w8a8_block_matmul@w8a8_block_matmul
 vllm:persistent_topk@persistent_topk

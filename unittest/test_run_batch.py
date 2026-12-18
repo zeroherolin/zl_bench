@@ -151,6 +151,20 @@ def test_auto_op_lists_follow_the_backend():
         run_batch.op_list_names(["auto"], backends.detect("thead"))
 
 
+def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
+    import backends
+    inv = run_batch.load_inventory()
+    args = _args(tmp_path, op_list=["auto"])
+    monkeypatch.setattr(run_batch.backends, "current", lambda: backends.detect("nvidia"))
+    nvidia = run_batch.resolve_selection(args, inv, vendor="nvidia")
+    metax = run_batch.resolve_selection(args, inv, vendor="metax")
+    assert any(c.key == "main:metax_linear_tuning_policy@linear" and c.mode == "cudagraph"
+               for c in metax)
+    assert not any(c.key == "main:metax_linear_tuning_policy@linear" for c in nvidia)
+    assert any(c.key == "main:acos@acos" for c in nvidia)
+    assert not any(c.key == "main:acos@acos" for c in metax)
+
+
 def test_committed_op_lists_select_from_the_inventory(tmp_path):
     inv = run_batch.load_inventory()
     for name in ("hopper-common", "metax-common", "metax-spec"):
@@ -159,6 +173,43 @@ def test_committed_op_lists_select_from_the_inventory(tmp_path):
     spec = run_batch.resolve_selection(_args(tmp_path, op_list=["metax-spec"]), inv)
     assert any(c.key == "main:metax_linear_tuning_policy@linear" and c.mode == "cudagraph"
                for c in spec)
+
+
+def test_metax_common_excludes_tests_skipped_on_metax(tmp_path):
+    inv = run_batch.load_inventory()
+    keys = {c.key for c in run_batch.resolve_selection(
+        _args(tmp_path, op_list=["metax-common"]), inv)}
+    # every case skips on MetaX: body/helper gates, missing features or modules
+    for key in (
+            "main:beam_search_score@beam_search_score",
+            "main:beam_search_score_@beam_search_score",
+            "main:dswiglu@dswiglu",
+            "main:mm_w8a8_fp8@mm_w8a8_fp8",
+            "main:mm_w8a8_int8_thead@mm_w8a8_int8",
+            "main:perf_sparse_attention@blas_perf_parallel",
+            "vllm:beam_search_score@beam_search_score",
+            "vllm:beam_search_score_@beam_search_score",
+            "vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda",
+            "vllm:fused_allreduce_rms_norm_benchmark@fused_allreduce_rms_norm",
+            "vllm:megamhc@megamhc",
+            "vllm:megamoe@megamoe",
+            "vllm:megapreattention@megapreattention",
+            "vllm:megapreattention_ppu@megapreattention",
+            "vllm:perf_sparse_attention@blas_perf_parallel",
+            "vllm:perf_try_low_latency_gemm@try_low_latency_gemm",
+            "vllm:perf_try_low_latency_gemm_vs_vllm_plan@try_low_latency_gemm",
+            "vllm:perf_w8a8_block_fp8_matmul_deepgemm@blas_perf_parallel"):
+        assert key not in keys
+    # partial skip: only legacy runs, so the test stays in the common path
+    assert "vllm:marlin_gemm@marlin_gemm" in keys
+    # blacklist prefix matches do not remove measurable variants
+    for key in (
+            "main:nll_loss2d_backward@nll_loss2d",
+            "main:nll_loss2d_forward@nll_loss2d",
+            "main:std_dim@std",
+            "main:upsample_bicubic2d_aa_backward@upsample_bicubic2d_aa"):
+        assert key in keys
+    assert "main:Concat@Concat" in keys
 
 
 def test_hopper_common_excludes_tests_skipped_on_nvidia(tmp_path):

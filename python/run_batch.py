@@ -271,11 +271,13 @@ def resolve_selection(args: argparse.Namespace,
             index[(label, r["op"], r["op_file"])] = r
             by_op.setdefault((label, r["op"]), []).append(r)
 
+    selected_backend = backends.detect(vendor) if vendor is not None else None
+
     def make_case(row: Dict[str, str], mode: str = "kernel") -> Case:
         return Case(row["repo"], row["op"], row["op_file"], _run_name(row, dup), mode)
 
     if args.all:
-        platform = vendor if vendor is not None else backends.current().vendor
+        platform = selected_backend.vendor if selected_backend else backends.current().vendor
         dismissed = load_dismiss(args.dismiss, platform)
         exact = {(e.repo, e.op, e.op_file) for e in dismissed if e.op_file}
         loose = {(e.repo, e.op) for e in dismissed if not e.op_file}
@@ -310,7 +312,7 @@ def resolve_selection(args: argparse.Namespace,
             line = line.strip()
             if line and not line.startswith("#"):
                 add_line(line)
-    for name in op_list_names(getattr(args, "op_list", None)):
+    for name in op_list_names(getattr(args, "op_list", None), backend=selected_backend):
         for line in op_list_path(name).read_text().splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
