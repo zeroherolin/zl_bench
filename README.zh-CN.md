@@ -248,7 +248,7 @@ runs/<op>_<timestamp>/
    ```
 
    改名的 key 会移到 `shape/*.unmatched.yaml`，人工映射回去或删除。
-3. 重跑全量筛查；在上游自带 pytest 下仍失败的算子按原因和日期记入 `ops/dismiss.txt`。条目可加平台限定（如 `main@metax:op`），不加限定的条目对所有平台生效。之后更新[测试版本](#测试版本)和参考筛查数据。
+3. 重跑全量筛查；在上游自带 pytest 下仍失败的算子按原因和日期记入 `ops/dismiss.txt`。条目格式与算子列表相同（`[repo:]op[@op_file]`），行尾加 `vendor=<平台>`（例如 `main:glu@glu vendor=metax`）表示仅对该平台生效，不加则对所有平台生效。之后更新[测试版本](#测试版本)和参考筛查数据。
 
 ## 常见问题
 

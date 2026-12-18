@@ -68,7 +68,7 @@ zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不�
 
 环境前置条件通过接入修复而不是剔除算子：`run_pytest.py` 在调用方未设置时把 `FLAGGEMS_FNR_BASE_DATA` 指向源码里的 `benchmark/base_data/fused_norm_rope_h100.json`；列表条目可以要求上游 `--mode cudagraph`（`metax_linear_tuning_policy` 需要）；`LayernormBenchmark` 优先使用类名 shape 键而不是共享的 `layer_norm` op_name 键。`perf_try_low_latency_gemm_metax_vs_base` 仍依赖不属于上游源码的 optest 外部记录，文件不存在时会 skip。
 
-`ops/dismiss.txt` 供 `run_batch.py --all` 使用的条目格式为 `[repo][@vendor]:op`：普通的 `op` 或 `repo:op` 对所有平台生效；`repo@vendor:op`（vendor 取自 `backends.SPECS`）只在探测到的平台匹配时生效，`@vendor:op` 表示 main 仓库。例如 `main@metax:glu` 会在 MetaX C550 上跳过，但在 NVIDIA Hopper 上仍会运行。加载列表时未知的仓库或厂商会报错。
+`ops/dismiss.txt` 供 `run_batch.py --all` 使用，条目与算子列表一样采用 `[repo:]op[@op_file]` 格式，并可在行尾加 `vendor=<平台>`：不加时对所有平台生效，`vendor=<名称>`（名称取自 `backends.SPECS`）只在探测到的平台匹配时生效。例如 `main:glu@glu vendor=metax` 会在 MetaX C550 上跳过，但在 NVIDIA Hopper 上仍会运行。带 `@op_file` 的条目只匹配该清单文件，不带时按算子名匹配所有文件。加载列表时未知的仓库、厂商或选项会报错。
 
 ## 为什么要 replay
 

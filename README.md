@@ -248,7 +248,7 @@ runs/<op>_<timestamp>/
    ```
 
    Renamed keys are moved to `shape/*.unmatched.yaml`; map them back or delete them.
-3. Run a full screen; failures that persist under upstream's own pytest go to `ops/dismiss.txt` with reason and date. Entries may be platform-scoped as `main@metax:op`; plain entries apply to every platform. Update [Tested versions](#tested-versions) and the reference screen afterwards.
+3. Run a full screen; failures that persist under upstream's own pytest go to `ops/dismiss.txt` with reason and date. Entries use the same `[repo:]op[@op_file]` format as the operator lists; a trailing `vendor=<platform>` (for example `main:glu@glu vendor=metax`) limits an entry to one platform, while entries without it apply to every platform. Update [Tested versions](#tested-versions) and the reference screen afterwards.
 
 ## FAQ
 

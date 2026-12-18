@@ -31,7 +31,7 @@ INVENTORY = {
 
 def _args(tmp_path, **kw):
     dismiss = tmp_path / "dismiss.txt"
-    dismiss.write_text("# comment\ndismissed\nvllm:nothing\n")
+    dismiss.write_text("# comment\nmain:dismissed@dismissed\nvllm:nothing@nothing\n")
     base = {"all": False, "ops": None, "ops_file": None, "op_list": None, "repos": None,
                 "dismiss": dismiss, "include_marked_skip": False}
     base.update(kw)
@@ -39,32 +39,44 @@ def _args(tmp_path, **kw):
 
 
 def test_load_dismiss(tmp_path):
+    entry = run_batch.DismissEntry
     assert run_batch.load_dismiss(_args(tmp_path).dismiss) == {
-        ("main", "dismissed"), ("vllm", "nothing")}
+        entry("main", "dismissed", "dismissed", None),
+        entry("vllm", "nothing", "nothing", None)}
 
 
 def test_load_dismiss_scopes_platform_entries(tmp_path):
     path = tmp_path / "dismiss.txt"
     path.write_text("# comment\n"
-                    "glu\n"
-                    "vllm:gemma_rms_norm\n"
-                    "main@metax:glu_metax\n"
-                    "vllm@mthreads:y\n"
-                    "@hygon:z\n")
-    assert run_batch.load_dismiss(path, "nvidia") == {
-        ("main", "glu"), ("vllm", "gemma_rms_norm")}
-    assert run_batch.load_dismiss(path, "metax") == {
-        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("main", "glu_metax")}
-    assert run_batch.load_dismiss(path, "mthreads") == {
-        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("vllm", "y")}
-    assert run_batch.load_dismiss(path, "hygon") == {
-        ("main", "glu"), ("vllm", "gemma_rms_norm"), ("main", "z")}
-    # without a known platform only plain entries apply
-    assert run_batch.load_dismiss(path) == {
-        ("main", "glu"), ("vllm", "gemma_rms_norm")}
+                    "main:glu@glu\n"
+                    "vllm:gemma_rms_norm@gemma_rms_norm\n"
+                    "main:glu_metax@glu_metax vendor=metax\n"
+                    "vllm:y@y vendor=mthreads\n"
+                    "main:z@z vendor=hygon\n")
+    entry = run_batch.DismissEntry
+    plain = {entry("main", "glu", "glu", None),
+             entry("vllm", "gemma_rms_norm", "gemma_rms_norm", None)}
+    assert run_batch.load_dismiss(path, "nvidia") == plain
+    assert run_batch.load_dismiss(path, "metax") == plain | {
+        entry("main", "glu_metax", "glu_metax", "metax")}
+    assert run_batch.load_dismiss(path, "mthreads") == plain | {
+        entry("vllm", "y", "y", "mthreads")}
+    assert run_batch.load_dismiss(path, "hygon") == plain | {
+        entry("main", "z", "z", "hygon")}
+    # without a known platform only unscoped entries apply
+    assert run_batch.load_dismiss(path) == plain
 
 
-@pytest.mark.parametrize("line", ["main@bogus:op", "other:op", "main@:op", ":"])
+@pytest.mark.parametrize("line", [
+    "main:op@op vendor=bogus",
+    "main:op@op vendor=",
+    "main:op@op vendor=metax vendor=nvidia",
+    "main:op@op mode=cudagraph",
+    "other:op@op",
+    "main@metax:op",
+    "main:",
+    ":",
+])
 def test_dismiss_rejects_bad_entries(tmp_path, line):
     path = tmp_path / "dismiss.txt"
     path.write_text(line + "\n")
@@ -75,11 +87,19 @@ def test_dismiss_rejects_bad_entries(tmp_path, line):
 def test_select_all_applies_scoped_dismiss_by_vendor(tmp_path):
     inv = {"main": [_row("main", "a", "a"), _row("main", "b", "b")], "vllm": []}
     args = _args(tmp_path, all=True)
-    args.dismiss.write_text("main@metax:a\nmain:never\n")
+    args.dismiss.write_text("main:a@a vendor=metax\nmain:never@never\n")
     assert [c.key for c in run_batch.resolve_selection(args, inv, vendor="nvidia")] == [
         "main:a@a", "main:b@b"]
     assert [c.key for c in run_batch.resolve_selection(args, inv, vendor="metax")] == [
         "main:b@b"]
+
+
+def test_dismiss_entry_with_op_file_matches_only_that_file(tmp_path):
+    args = _args(tmp_path, all=True)
+    args.dismiss.write_text("main:perf_x@a\n")
+    cases = run_batch.resolve_selection(args, INVENTORY, vendor="nvidia")
+    assert [c.key for c in cases] == [
+        "main:abs@abs", "main:perf_x@FLA/b", "main:dismissed@dismissed", "vllm:abs@abs"]
 
 
 def test_select_all_filters_and_names_duplicates(tmp_path):

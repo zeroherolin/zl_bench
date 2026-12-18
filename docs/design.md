@@ -68,7 +68,7 @@ zl_bench follows what the installed FlagTree / FlagGems pair selects instead of 
 
 Environment prerequisites are wired rather than used to drop operators: `run_pytest.py` points `FLAGGEMS_FNR_BASE_DATA` at the checkout's `benchmark/base_data/fused_norm_rope_h100.json` when the caller did not set it; list entries can request upstream `--mode cudagraph` (needed by `metax_linear_tuning_policy`); and `LayernormBenchmark` takes its class-name shape key ahead of the shared `layer_norm` op_name key. `perf_try_low_latency_gemm_metax_vs_base` still depends on the external optest recording that is not part of the upstream checkout, and skips when that file is absent.
 
-`ops/dismiss.txt` uses `[repo][@vendor]:op` entries for `run_batch.py --all`: a plain `op` or `repo:op` applies on every platform, while `repo@vendor:op` (vendor from `backends.SPECS`) applies only when the detected platform matches; `@vendor:op` scopes the main repo. For example, `main@metax:glu` is skipped on MetaX C550 but still run on NVIDIA Hopper. Unknown repos or vendors are rejected when the list is loaded.
+`ops/dismiss.txt` uses the same `[repo:]op[@op_file]` entries as the operator lists, plus an optional trailing `vendor=<platform>` for `run_batch.py --all`: without it an entry applies on every platform, while `vendor=<name>` (name from `backends.SPECS`) limits it to runs on the detected platform. For example, `main:glu@glu vendor=metax` is skipped on MetaX C550 but still run on NVIDIA Hopper. An entry with `@op_file` matches only that inventory file; without it, it matches the op name across files. Unknown repos, vendors or options are rejected when the list is loaded.
 
 ## Why replay
 

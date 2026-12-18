@@ -1,77 +1,75 @@
-# Batch exclusion list, one entry per line:
-#   op                (main repo, every platform)
-#   repo:op           (one repo, every platform)
-#   repo@vendor:op    (one repo on one platform; repo may be omitted)
-# Vendor is one of nvidia, thead, mthreads, metax, hygon; scoped entries apply
-# only on that platform. run_batch.py --all skips the entries that apply to the
-# platform. Ops with an unconditional pytest.mark.skip are dropped via the
-# inventory's marked_skip column and do not belong here.
+# Batch exclusion list for run_batch.py --all. Entries use the same
+# `[repo:]op[@op_file]` format as the operator lists (repo defaults to main).
+# An optional trailing `vendor=<name>` (nvidia, thead, mthreads, metax, hygon)
+# restricts the entry to that platform; omit it to apply to every platform.
+# Ops with an unconditional pytest.mark.skip are dropped via the inventory's
+# marked_skip column and do not belong here.
 # Only list failures confirmed by a batch rerun, with the reason and date. Rerun
 # the whole list with --ops-file now and then and remove what passes again. The
 # upstream commits it was checked against are in README, "Tested versions".
 
 # ==== upstream kernel does not compile or run on FlagTree [2026-11-11]
 # TLE grid indexing: "Index[0]=1 out of bounds for grid size 1" (CompilationError)
-glu
-glu_backward
+main:glu@glu
+main:glu_backward@glu
 # MLIR "PassManager::run failed" while compiling the kernel
-vllm:flash_attn_varlen_func
+vllm:flash_attn_varlen_func@flash_attn_varlen_func
 # launches _norm_kernel with a BLOCK argument the kernel does not take (TypeError);
 # 3 of its 48 cases
-vllm:glm5_numeric_performance
+vllm:glm5_numeric_performance@glm5_ops_perf
 # resolve_conj calls clone, which calls resolve_conj (RecursionError)
-resolve_conj
+main:resolve_conj@resolve_conj
 
 # ==== upstream benchmark bugs [2026-11-11]
 # is_backward takes grads of tensors not in the graph (allow_unused)
-embedding_backward
-margin_ranking_loss_backward
+main:embedding_backward@embedding
+main:margin_ranking_loss_backward@margin_ranking_loss
 # flag_gems has no swapdims_ (AttributeError)
-swapdims_
+main:swapdims_@swapdims_
 # dedicated test_blas_perf_parallel harness whose shape-kind semantics clash
 # with the shared shape sets (zl_bench only); plain mul is covered elsewhere
-perf_mul
+main:perf_mul@blas_perf_parallel
 # passes chunk_indices, which chunk_kda_scaled_dot_kkt_fwd does not take (TypeError)
-vllm:chunk_kda_scaled_dot_kkt_fwd_perf
+vllm:chunk_kda_scaled_dot_kkt_fwd_perf@FLA/test_chunk_kda_scaled_dot_kkt_fwd
 # make_kwargs_wrapper() got an unexpected keyword 'map_dataclass_to_tuple'
-vllm:gemma_rms_norm
+vllm:gemma_rms_norm@gemma_rms_norm
 
 # ==== no FlagGems result table: nothing for the tools to read [2026-11-11]
 # test calls bench.run without parentheses, so nothing is measured
-max_pool3d
+main:max_pool3d@max_pool3d
 # a correctness test, not a benchmark
-special_log1p_non_tensor
+main:special_log1p_non_tensor@special_log1p
 # unit tests of the quantize_and_insert_k_cache benchmark harness
-vllm:batch_rates_and_bottleneck
-vllm:batch_rejects_incomplete_measurements
-vllm:config_and_keys_cover_actual_workloads
-vllm:semantic_key_preserves_routing_distinctions
-vllm:real_hardware_factors
-vllm:rejects_unusable_baseline
-vllm:event_benchmark_preserves_nvidia_grid
-vllm:equivalent_rejects_mismatched_event_protocol
-vllm:equivalent_validates_h100_event_workload
-vllm:h800_scaling_table_uses_latency_collector
-vllm:same_device_ignores_historical_baseline
-vllm:thead_mixed_run_selects_baseline_per_operator
-vllm:same_device_times_both_writers_without_scaling
-vllm:equivalent_times_with_device_events
-vllm:thead_summary_lists_slow_points_and_preserves_moe_output
+vllm:batch_rates_and_bottleneck@quantize_and_insert_k_cache
+vllm:batch_rejects_incomplete_measurements@quantize_and_insert_k_cache
+vllm:config_and_keys_cover_actual_workloads@quantize_and_insert_k_cache
+vllm:semantic_key_preserves_routing_distinctions@quantize_and_insert_k_cache
+vllm:real_hardware_factors@quantize_and_insert_k_cache
+vllm:rejects_unusable_baseline@quantize_and_insert_k_cache
+vllm:event_benchmark_preserves_nvidia_grid@quantize_and_insert_k_cache
+vllm:equivalent_rejects_mismatched_event_protocol@quantize_and_insert_k_cache
+vllm:equivalent_validates_h100_event_workload@quantize_and_insert_k_cache
+vllm:h800_scaling_table_uses_latency_collector@quantize_and_insert_k_cache
+vllm:same_device_ignores_historical_baseline@quantize_and_insert_k_cache
+vllm:thead_mixed_run_selects_baseline_per_operator@quantize_and_insert_k_cache
+vllm:same_device_times_both_writers_without_scaling@quantize_and_insert_k_cache
+vllm:equivalent_times_with_device_events@quantize_and_insert_k_cache
+vllm:thead_summary_lists_slow_points_and_preserves_moe_output@quantize_and_insert_k_cache
 # unit tests of the megamoe benchmark harness
-vllm:megamoe_benchmark_cli_contract
-vllm:megamoe_rank_sample_aggregation
-vllm:megamoe_rank_sample_aggregation_rejects_invalid_input
+vllm:megamoe_benchmark_cli_contract@megamoe
+vllm:megamoe_rank_sample_aggregation@megamoe
+vllm:megamoe_rank_sample_aggregation_rejects_invalid_input@megamoe
 # needs the pytest-benchmark fixture (not the FlagGems Benchmark framework)
-vllm:triton_unified_attention_perf
+vllm:triton_unified_attention_perf@triton_unified_attention_perf
 # print their own table or json lines
-vllm:chunk_kda_with_fused_gate_perf
-vllm:fused_recurrent_kda
-vllm:glm5_cache_performance
-vllm:graph_api_latency
+vllm:chunk_kda_with_fused_gate_perf@FLA/test_chunk_kda_with_fused_gate
+vllm:fused_recurrent_kda@FLA/test_fused_recurrent_kda
+vllm:glm5_cache_performance@glm5_cache_perf
+vllm:graph_api_latency@fp8_fp4_paged_mqa_logits_graph
 # own output format as well, and over 30 min (the timeout of a screen)
-vllm:perf_chunk_gla
+vllm:perf_chunk_gla@FLA/test_chunk_gla_perf
 
 # ==== environment limits (recheck after environment changes) [2026-11-11]
 # vllm 0.20.2 exposes no _chunk_kda_fwd_with_cumulative_g (3 of 9 cases fail);
 # requires a newer vLLM FLA checkout
-vllm:kda_bounded_perf
+vllm:kda_bounded_perf@kda_bounded_perf
