@@ -15,9 +15,9 @@ selects, one to two orders of magnitude faster than a blind full run.
       --base-env FLAGTREE_XXX=0 --new-env FLAGTREE_XXX=1
 
 Each variant is compiled down to the backend's final binary on both sides
-(--stage binary, the default: cubin, hsaco, mubin, npubin, ... as the target
-produces). A variant is unchanged if, and only if, its binary and the launch
-metadata Triton derives (shared memory, warps, ...) are identical: then the
+(--stage binary, the default: cubin, hgbin, mubin, mcfatbin or hsaco as the
+target produces). A variant is unchanged if, and only if, its binary and the
+launch metadata Triton derives (shared memory, warps, ...) are identical: then the
 measured kernel is the same binary, whatever the stages before it look like. The
 main IR alone decides neither way: a change in a later stage leaves the main IR
 intact but changes the code the backend's assembler emits, and a reordered main
@@ -25,11 +25,10 @@ IR may end in the same code. Line info is turned off on both sides
 (TRITON_DISABLE_LINE_INFO=1, unless an --*-env sets it), so a moved source
 location alone does not count as a change; it does not change the code.
 
---stage ir stops after the backend's main IR stage (the first stage after ttir:
-ttgir on GPU backends, ttadapter on Ascend, ...; faster, for a first look);
-without --base the main IR recorded at run time is the baseline, so only
---stage ir is possible and the batch must have been recorded with the baseline
-build.
+--stage ir stops after the backend's main IR stage (ttgir on the target
+backends; faster, for a first look); without --base the main IR recorded at
+run time is the baseline, so only --stage ir is possible and the batch must
+have been recorded with the baseline build.
 
 What the gate clears is the recorded variants, compiled with the recorded options. An
 A/B side may launch something else: a replay fallback tunes a config on the spot, and

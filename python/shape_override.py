@@ -46,6 +46,12 @@ _entries: dict = {}  # top-level yaml key (op_name or class name) -> entry
 _benches: list = []  # (op_name, class, shapes) of every benchmark configured in this session
 _own_inputs: set = set()  # op_names whose inputs came from a get_input_iter that reads no shapes
 
+# Benchmarks that take their shapes from their class-name key even when the
+# op_name key exists: upstream's MetaX test_layernorm shares op_name "layer_norm"
+# with the generic benchmark but reads (input_shape, normalized_shape, eps)
+# triples from the LayernormBenchmark entry, which the generic shape list is not.
+_CLASS_ENTRY_FIRST = {"LayernormBenchmark"}
+
 
 def _yaml_entry(op_name):
     entry = _entries.get(op_name)
@@ -96,9 +102,20 @@ def _as_upstream(shapes) -> list:
     return [tuple(s) if isinstance(s, (list, tuple)) else s for s in shapes]
 
 
+def _entry_for(bench):
+    """The yaml entry a benchmark takes its shapes from: its op_name key, except
+    for the class-key-first benchmarks above."""
+    cls_name = type(bench).__name__
+    if cls_name in _CLASS_ENTRY_FIRST:
+        entry = _yaml_entry(cls_name)
+        if entry is not None:
+            return entry
+    return _yaml_entry(getattr(bench, "op_name", None))
+
+
 def _apply_entry(self) -> None:
     """Put the shapes of the benchmark's yaml entry into self.shapes."""
-    entry = _yaml_entry(getattr(self, "op_name", None))
+    entry = _entry_for(self)
     if entry is None:
         return
     shapes = entry["shapes"]
@@ -323,8 +340,14 @@ def _shape_source(name, cls, have, test_name: str):
     set has no entry for most ops, and flagging each would bury the cases above
     (gen_inventory.py --check-shapes lists the hardcoded ones worth an entry).
     """
-    own = _yaml_entry(name)
-    key = name if own else next((c.__name__ for c in cls.__mro__ if _yaml_entry(c.__name__)), None)
+    class_first = (_yaml_entry(cls.__name__)
+                   if cls.__name__ in _CLASS_ENTRY_FIRST else None)
+    if class_first is not None:
+        own = None
+        key = cls.__name__
+    else:
+        own = _yaml_entry(name)
+        key = name if own else next((c.__name__ for c in cls.__mro__ if _yaml_entry(c.__name__)), None)
     wrong_name = None
     if not own and test_name != name and _yaml_entry(test_name):
         wrong_name = (f"{name} has no entry: {test_name!r} is the name of the test, the "

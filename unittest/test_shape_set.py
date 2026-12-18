@@ -130,17 +130,17 @@ def test_vendor_and_repo_vendor_scopes():
     entries = {
         "mm": {"shapes": [[1]]},
         "nvidia:mm": {"shapes": [[2]]},
-        "ascend:mm": {"shapes": [[3]]},
-        "vllm@ascend:mm": {"shapes": [[4]]},
+        "metax:mm": {"shapes": [[3]]},
+        "vllm@metax:mm": {"shapes": [[4]]},
         "main:only": {"shapes": [[5]]},
-        "ascend:only": {"shapes": [[6]]},
+        "metax:only": {"shapes": [[6]]},
     }
     assert shape_set.resolve(entries, "main", "nvidia") == {
         "mm": {"shapes": [[2]]}, "only": {"shapes": [[5]]}}
-    assert shape_set.resolve(entries, "main", "ascend") == {
+    assert shape_set.resolve(entries, "main", "metax") == {
         "mm": {"shapes": [[3]]}, "only": {"shapes": [[6]]}}
     # repo@vendor beats vendor-only, and vendor beats repo-only
-    assert shape_set.resolve(entries, "vllm", "ascend") == {
+    assert shape_set.resolve(entries, "vllm", "metax") == {
         "mm": {"shapes": [[4]]}, "only": {"shapes": [[6]]}}
     # without a vendor, vendor-scoped keys apply to no run
     assert shape_set.resolve(entries, "main") == {"mm": {"shapes": [[1]]},
@@ -151,10 +151,10 @@ def test_vendor_and_repo_vendor_scopes():
 
 def test_write_resolved_takes_a_vendor_and_the_cli_accepts_one(tmp_path):
     src, dst = tmp_path / "set.yaml", tmp_path / "shapes.yaml"
-    src.write_text("mm:\n  shapes:\n  - [1]\nascend:mm:\n  shapes:\n  - [2]\n")
-    assert shape_set.write_resolved(src, "main", dst, "ascend") is True
+    src.write_text("mm:\n  shapes:\n  - [1]\nmetax:mm:\n  shapes:\n  - [2]\n")
+    assert shape_set.write_resolved(src, "main", dst, "metax") is True
     assert yaml.safe_load(dst.read_text()) == {"mm": {"shapes": [[2]]}}
-    assert "vendor 'ascend'" in dst.read_text().splitlines()[1]
+    assert "vendor 'metax'" in dst.read_text().splitlines()[1]
     dst.unlink()
     cmd = [sys.executable, str(ROOT / "python" / "shape_set.py"), "resolve", str(src),
            str(tmp_path), str(dst), "nvidia"]
@@ -166,7 +166,7 @@ def test_the_shipped_sets_resolve_for_both_repos_and_backends():
     for path in sorted((ROOT / "shape").glob("*.yaml")):
         entries = yaml.safe_load(path.read_text())
         for repo in ("main", "vllm"):
-            for vendor in (None, "nvidia", "ascend"):
+            for vendor in (None, "nvidia", "thead", "mthreads", "metax", "hygon"):
                 view = shape_set.resolve(entries, repo, vendor)
                 assert view and all(shape_set.split_key(k)[0] is None for k in view), path.name
                 assert all(isinstance(v, dict) and (v.get("shapes") or "shape_desc" in v)

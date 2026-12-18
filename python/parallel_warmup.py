@@ -75,8 +75,9 @@ def _requested_gpus() -> int:
 def _visible_devices() -> List[str]:
     """The device ids a shard may be pinned to, in parent-visible order.
 
-    Must respect the backend's inherited visibility variables (for NVIDIA
-    CUDA_VISIBLE_DEVICES, for Ascend ASCEND_RT_VISIBLE_DEVICES, ...): writing
+    Must respect the backend's inherited visibility variables (for NVIDIA and
+    PPU `CUDA_VISIBLE_DEVICES`, for MetaX `MACA_VISIBLE_DEVICES`/`CUDA_VISIBLE_DEVICES`,
+    for MTT `MUSA_VISIBLE_DEVICES`, for Hygon `HIP_VISIBLE_DEVICES`): writing
     a bare shard index into the child would re-interpret it as an absolute id,
     so a caller who picked idle devices (CUDA_VISIBLE_DEVICES=5,6) would
     silently get devices 0,1 — exactly the busy-device case the caller was

@@ -1,11 +1,11 @@
 """What a launch of a compiled kernel runs, as one comparable id.
 
 Two sides of an A/B run the same binary when the kernel's name, the code of its
-final artifact (cubin, hsaco, mubin, mcfatbin, hgbin, npubin, ...) and the
-launch metadata Triton derives agree. That is what ir_gate.py compares between
-two builds offline; this module gives the same answer for the kernels a run
-really launched, so that ir_dump can record it per result row and ab_compare.py
-can hold the gate's verdict against it.
+final artifact (cubin, hsaco, mubin, mcfatbin, hgbin) and the launch metadata
+Triton derives agree. That is what ir_gate.py compares between two builds
+offline; this module gives the same answer for the kernels a run really
+launched, so that ir_dump can record it per result row and ab_compare.py can
+hold the gate's verdict against it.
 
 Neither the Triton cache hash nor the artifact's bytes will do. The cache hash
 covers the compiler's own sources and so differs between any two builds. The
@@ -26,22 +26,19 @@ import json
 import struct
 
 # What the launcher reads from the metadata Triton derives during compilation
-# (the CudaLauncher / the HIP, NPU, MUSA, ... launchers), plus the shared memory
-# and warps of the kernel: a difference changes the launch even when the code
-# is identical. Fields a backend does not use are absent from its metadata and
-# are simply left out of the fingerprint.
+# (the CUDA-, MUSA-, PPU-, MACA- and HCU-compatible launchers), plus the shared
+# memory and warps of the kernel: a difference changes the launch even when the
+# code is identical. Fields a backend does not use are absent from its metadata
+# and are simply left out of the fingerprint.
 LAUNCH_META = (
     # shared memory, warps, grids and clusters
-    "shared", "shared_mem_dynamic_size", "workspace_size",
-    "num_warps", "num_ctas", "cluster_dims",
+    "shared", "num_warps", "num_ctas", "cluster_dims",
     # tensor memory and scratch buffers
     "tmem_size",
     "global_scratch_size", "global_scratch_align",
     "profile_scratch_size", "profile_scratch_align",
     # launch mode
     "launch_cooperative_grid", "launch_pdl",
-    # Ascend launch configuration
-    "is_pure_simt", "mix_mode", "parallel_mode", "lock_init_value",
 )
 
 _SHT_NOBITS = 8

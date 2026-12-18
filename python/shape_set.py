@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """Shape sets: which entry of a shape yaml applies to which repo and vendor.
 
-A shape set is one yaml for both upstream repos and every device vendor, keyed by
-op_name or Benchmark class name. The repos share most names, and now and then one
-name with two meanings: fused_recurrent_gated_delta_rule takes a sequence length in
-FlagGems and a case name in FlagGems-vllm, so whichever benchmark is handed the other
-repo's entry fails to unpack it. Some shapes are vendor-specific as well (upstream
-swaps in backend core_shapes.yaml for enflame/kunlunxin, and several benchmarks carry
-per-vendor shapes). A key can therefore carry a scope before `:`:
+A shape set is one yaml for both upstream repos and every target platform, keyed
+by op_name or Benchmark class name. The repos share most names, and now and then
+one name with two meanings: fused_recurrent_gated_delta_rule takes a sequence
+length in FlagGems and a case name in FlagGems-vllm, so whichever benchmark is
+handed the other repo's entry fails to unpack it. Some shapes are vendor-specific
+as well (several benchmarks carry per-vendor shapes). A key can therefore carry a
+scope before `:`:
 
     softmax:                                  # every repo and vendor
     vllm:fused_recurrent_gated_delta_rule:    # FlagGems-vllm only
-    ascend:flash_mla_sparse_fwd:              # Ascend only
-    vllm@mthreads:flash_mla_sparse_fwd_w8a8:  # FlagGems-vllm on MThreads only
+    metax:flash_mla_sparse_fwd:               # MetaX C550 only
+    vllm@mthreads:flash_mla_sparse_fwd_w8a8:  # FlagGems-vllm on MTT S5000 only
 
-A scope names a repo (main / vllm), a vendor (backends.SPECS, e.g. nvidia,
-ascend, mthreads, metax, ...), or a repo@vendor pair. Precedence is plain < repo <
+A scope names a repo (main / vllm), a vendor (backends.SPECS: nvidia, thead,
+mthreads, metax, hygon), or a repo@vendor pair. Precedence is plain < repo <
 vendor < repo@vendor; a key scoped to another repo or vendor is left out for a run.
 
 Upstream reads the file itself and knows nothing of scopes, so every run gets the set

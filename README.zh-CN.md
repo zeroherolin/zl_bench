@@ -5,30 +5,17 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Triton 3.6 (FlagTree)](https://img.shields.io/badge/Triton-3.6%20%28FlagTree%29-6E40C9)](https://github.com/flagos-ai/FlagTree)
-[![Tested on: NVIDIA Hopper](https://img.shields.io/badge/tested%20on-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#环境要求与安装)
 [![Built on FlagGems](https://img.shields.io/badge/built%20on-FlagGems-0969DA)](https://github.com/flagos-ai/FlagGems)
 [![Built on FlagGems-vllm](https://img.shields.io/badge/built%20on-FlagGems--vllm-0969DA)](https://github.com/flagos-ai/FlagGems-vllm)
 [![Tests: pytest](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](unittest)
+[![Backend: NVIDIA Hopper](https://img.shields.io/badge/Backend-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#环境要求与安装)
+[![Backend: MetaX C550](https://img.shields.io/badge/Backend-MetaX%20C550-C8102E)](#环境要求与安装)
 
 [English](README.md) | **简体中文**
 
 zl_bench 是面向 [FlagGems](https://github.com/flagos-ai/FlagGems) 与 [FlagGems-vllm](https://github.com/flagos-ai/FlagGems-vllm) benchmark 的 pytest 插件和驱动工具集，用于测量 [FlagTree](https://github.com/flagos-ai/FlagTree) Triton 编译器改动对算子性能的影响，并控制调优、计时和编译噪声。
 
 </div>
-
-## 目录
-
-- [功能特点](#功能特点)
-- [测试版本](#测试版本)
-- [环境要求与安装](#环境要求与安装)
-- [快速开始](#快速开始)
-- [用法](#用法)
-- [配置](#配置)
-- [输出](#输出)
-- [跟进上游更新](#跟进上游更新)
-- [常见问题](#常见问题)
-- [开发](#开发)
-- [许可证](#许可证)
 
 ## 功能特点
 
@@ -37,6 +24,7 @@ zl_bench 是面向 [FlagGems](https://github.com/flagos-ai/FlagGems) 与 [FlagGe
 - **IR 与编译差异门控。** 每次运行按 shape 保存主 IR 和用于离线重编译的 ttir；`ir_gate.py` 只重编译编译器改动触及的变体。
 - **统计 A/B 与批量筛查。** 同一设备上交替多轮测量并逐行判定；批量驱动支持分片、超时、重试和续跑。
 - **shape 由 yaml 控制。** 一份 yaml 决定所有 benchmark 的 shape，包括写死 shape 的 benchmark。
+- **按平台的算子列表。** `ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 区分通用 benchmark 路径与 MetaX C550 特化测试；shape 在各目标平台共用。
 
 实现原理与设计细节见 [docs/design.zh-CN.md](docs/design.zh-CN.md)。
 
@@ -50,11 +38,21 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-验证环境：NVIDIA H20（Hopper）、CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
+验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
 
 ## 环境要求与安装
 
-- 一台 FlagTree 支持的 GPU；目前在 NVIDIA H20 上开发测试。其他厂商通过 `python/backends.py` 适配（厂商探测、可见性变量、编译 stage、产物与 launch 元数据）；空闲探测目前仅支持 NVIDIA。
+- 五款目标平台之一（`python/backends.py` 只支持这些后端）。已验证的平台在顶部带有 `Backend:` 徽章；其余平台已接入 `python/backends.py`，等待上机验证：
+
+| 平台 | 上游厂商键 | 验证状态 |
+|---|---|---|
+| NVIDIA Hopper | `nvidia` | 已在 `H20-3e` 验证 |
+| PPU ZW810E | `thead` | 待适配 |
+| MTT S5000 | `mthreads` | 待适配 |
+| MetaX C550 | `metax` | 已验证 |
+| HCU BW1000 | `hygon` | 待适配 |
+
+  空闲探测支持 NVIDIA（`nvidia-smi`）与 MetaX（`mx-smi`）；其他目标平台打印一次警告后继续。
 - Python 3.10+、PyTorch，以及 FlagTree 构建的 Triton 3.6。
 - FlagGems 和/或 FlagGems-vllm 源码。
 
@@ -76,7 +74,7 @@ pip install -e FlagGems-vllm --no-deps
 
 ## 快速开始
 
-先确认设备空闲（NVIDIA 上为 `nvidia-smi`），再以 record 模式跑一个算子：
+先确认设备空闲（NVIDIA 上为 `nvidia-smi`，MetaX 上为 `mx-smi`），再以 record 模式跑一个算子：
 
 ```bash
 cd zl_bench
@@ -106,7 +104,7 @@ FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
 SHAPE_FILE=shape/all_ops_single.yaml python python/run_pytest.py               # 换一个 shape 集
 ```
 
-测量始终是单进程单设备。用后端对应的可见性变量选卡（`CUDA_VISIBLE_DEVICES`、`ASCEND_RT_VISIBLE_DEVICES`、`MUSA_VISIBLE_DEVICES` 等，完整表见 `python/backends.py`）。`run.log` 开头记录后端、Triton 路径、git 版本及 `FLAGTREE_*`/`TRITON_*`/`MLIR_*` 变量。
+测量始终是单进程单设备。用平台对应的可见性变量选卡（NVIDIA/PPU 为 `CUDA_VISIBLE_DEVICES`，MetaX 为 `MACA_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`，MTT 为 `MUSA_VISIBLE_DEVICES`，Hygon 为 `HIP_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`；完整表见 `python/backends.py`）。`run.log` 开头记录后端、Triton 路径、git 版本及 `FLAGTREE_*`/`TRITON_*`/`MLIR_*` 变量。
 
 ### 编译器 A/B 对比
 
@@ -155,6 +153,8 @@ python python/ab_compare.py runs/ab_dev --gate runs/gate_dev -v --csv runs/ab_de
 
 ```bash
 python python/run_batch.py --all --gpus 0,1,2,3,4,5,6,7 --dtypes bfloat16
+python python/run_batch.py --op-list auto --gpus 0,1                       # nvidia: hopper-common; metax: metax-common + metax-spec
+python python/run_batch.py --op-list metax-common --op-list metax-spec
 python python/run_batch.py --ops softmax vllm:fused_marlin_moe_w4a16_mxfp4 nextafter_@nextafter_
 python python/run_batch.py --ops-file my_ops.txt --shape-file shape/all_ops_multi.yaml
 python python/run_batch.py --all --batch-dir runs/batch_xxx --resume
@@ -164,7 +164,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - 每个算子独立进程、独立目录。`--op-timeout` 默认 1800 秒；失败和信号终止最多重试两次；`--resume` 复用 PASS/SKIP 算子。
 - 使用 `--dtypes` 时，不支持的 dtype 会去掉过滤重跑；没有 SUCCESS 行的其他失败会做一次不限 dtype 的救援重跑。
 - `ops_status.csv` 备注统计 `no_graph_rows`、`replay_fallback`、`graph_oom_retry`，并标记 `shape_keys_unused` / `ir_dump_failed`。
-- NVIDIA 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他厂商警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
+- NVIDIA 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
 - 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单 `--all` 选出 2200 个算子。
 
 ### 多设备并行 autotune sweep
@@ -177,7 +177,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 
 ## 配置
 
-`python/run_pytest.py` 通过环境变量配置；`python/run_batch.py` 按算子在每个子进程中设置。上游 level/mode 固定为 `--level core --mode kernel`。
+`python/run_pytest.py` 通过环境变量配置；`python/run_batch.py` 按算子在每个子进程中设置。上游 level 固定为 `--level core`，mode 默认为 `--mode kernel`，可用 `BENCH_MODE` 或算子列表条目改为 `cudagraph`。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -188,10 +188,15 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 | `DTYPES` | 空（上游全量） | 空格分隔的 dtype 白名单 |
 | `REPLAY_FROM` | 空（record 模式） | 要 replay 其 autotune 选择的运行目录 |
 | `USE_FLAGTUNE` | `0` | `1` 使用 FlagTune 扩展空间；A/B 两侧须一致 |
+| `BENCH_MODE` | `kernel` | 上游 `--mode`：`kernel` 或 `cudagraph`；算子列表条目可覆盖 |
 | `PARALLEL_WARMUP_GPUS` | 空（串行） | sweep 分片到 N（≥2）张可见设备 |
 | `GRAPH_MAX_CALLS` | `1000` | 单张捕获 graph 最多调用次数；`0` 不设上限 |
 | `OUT_DIR` | `runs/<op>_<timestamp>` | 输出目录 |
 | `FLAGGEMS_PERF_COLOR` | 按 tty 自动 | `always` / `never`；`run.log` 始终为纯文本 |
+
+### 算子列表
+
+`ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台的测试路径列出算子测试。条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`），可在行尾加 `mode=cudagraph`（`main:metax_linear_tuning_policy@linear` 使用）。`--op-list NAME`（可重复）从 `ops/` 中选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，MetaX C550 走 `metax-common` 加 `metax-spec`。shape 集在各目标平台共用。
 
 ### shape 集
 
@@ -204,7 +209,7 @@ softmax:
   - [64, 512, 512]
 ```
 
-- 键可加限定：`vllm:<name>`、`ascend:<name>` 或 `vllm@mthreads:<name>`（优先级 普通 < 仓库 < 厂商 < 仓库@厂商）；`run_pytest.py` 解析后写入本次运行的 `shapes.yaml`。
+- 键可加限定：`vllm:<name>`、`metax:<name>` 或 `vllm@mthreads:<name>`（优先级 普通 < 仓库 < 厂商 < 仓库@厂商）；`run_pytest.py` 解析后写入本次运行的 `shapes.yaml`。
 - 两个内置集合都包含上游 `core_shapes.yaml` 的键；没有条目的算子回退到上游 shape（写死 shape 的 benchmark 会跑全部内置 shape）。
 - 日志会打印 shape 来源，来源不符时打印 `SHAPE_KEYS_UNUSED`；可用 `gen_inventory.py --check-shapes` 离线校验。详见[shape 覆盖](docs/design.zh-CN.md#shape-覆盖)。
 
@@ -264,7 +269,7 @@ zl_bench/
 │   └── backends.py / binary_id.py / fg_benchmark.py / shape_scope.py / term_style.py / timing_scope.py
 ├── unittest/                  不依赖设备的单元测试
 ├── docs/                      设计说明（中英文）
-├── ops/                       算子清单与批量排除清单
+├── ops/                       算子清单、批量排除清单与按平台的算子列表
 └── shape/                     shape 集
 ```
 

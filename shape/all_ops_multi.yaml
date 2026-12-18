@@ -2,7 +2,7 @@
 # Top-level keys: FlagGems op_name or Benchmark class name (upstream's
 # fallback chain); ops with neither use their base-class DEFAULT_SHAPES.
 # A key may be scoped to a repo (`vllm:<name>`), a vendor
-# (`ascend:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <
+# (`metax:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <
 # repo < vendor < repo@vendor; see shape_set.py.
 # Keys other than the curated ones come from upstream core_shapes.yaml.
 AttentionBenchmark:

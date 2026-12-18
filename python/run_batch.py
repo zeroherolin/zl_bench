@@ -21,11 +21,11 @@ This layer only orchestrates:
   only, so FAIL/TIMEOUT rerun) and keeps their rows of ops_status.csv;
 - replay: --replay-root points at an earlier batch dir and passes
   REPLAY_FROM=<root>/<repo>/<op> per op, same semantics as single-op replay;
-- idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA)
-  must show no other process on its device (--busy-gpu wait, the default;
-  warn or ignore to relax it), since a neighbour on the same device skews both
-  the timing and the autotune choices. Other vendors have no idle probe yet:
-  the check is skipped with one warning. NVIDIA device numbers follow
+- idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA,
+  mx-smi on MetaX) must show no other process on its device (--busy-gpu wait,
+  the default; warn or ignore to relax it), since a neighbour on the same device
+  skews both the timing and the autotune choices. Other vendors have no idle
+  probe yet: the check is skipped with one warning. NVIDIA device numbers follow
   nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 
 Outputs: <batch>/ops_status.csv (one row per op the batch dir holds, also those
@@ -103,6 +103,7 @@ class Case(NamedTuple):
     op: str
     op_file: str
     run_name: str  # output dir name under <batch>/<repo>/
+    mode: str = "kernel"  # upstream --mode; list entries may ask for cudagraph
 
     @property
     def key(self) -> str:
@@ -153,6 +154,57 @@ def load_dismiss(path: Path) -> Set[Tuple[str, str]]:
     return out
 
 
+# Operator test lists by backend: NVIDIA/Hopper walks the common path; MetaX walks
+# the common path plus its MetaX-specific benchmarks.  The lists live in ops/ and
+# hold the same `[repo:]op[@op_file]` lines as --ops-file.
+BACKEND_OP_LISTS = {
+    "nvidia": ("hopper-common",),
+    "metax": ("metax-common", "metax-spec"),
+}
+
+
+def op_list_names(requested: Optional[Sequence[str]], backend=None) -> List[str]:
+    """Expand --op-list values; 'auto' means the detected backend's lists."""
+    out: List[str] = []
+    for item in requested or ():
+        if item == "auto":
+            b = backend or backends.current()
+            names = BACKEND_OP_LISTS.get(b.vendor)
+            if not names:
+                raise SystemExit(
+                    f"{LOG} no op lists defined for backend {b.vendor!r} "
+                    f"(lists exist for: {', '.join(sorted(BACKEND_OP_LISTS))})")
+            out.extend(names)
+        else:
+            out.append(item)
+    return out
+
+
+def op_list_path(item: str) -> Path:
+    """A list name under ops/ (``metax-common``) or an existing path."""
+    path = Path(item)
+    if path.is_file():
+        return path
+    candidate = OPS_DIR / f"{item}.txt"
+    if candidate.is_file():
+        return candidate
+    raise SystemExit(f"{LOG} no op list {item!r}: expected {candidate} or a file path")
+
+
+def _spec_and_mode(line: str) -> Tuple[str, str]:
+    """`spec` or `spec mode=cudagraph` -> (spec, mode). List files may ask for
+    upstream's cudagraph mode on an op whose benchmark requires it."""
+    parts = line.split()
+    mode = "kernel"
+    for token in parts[1:]:
+        key, sep, value = token.partition("=")
+        if sep and key == "mode":
+            mode = value or "kernel"
+    if mode not in ("kernel", "cudagraph"):
+        raise SystemExit(f"{LOG} {line!r}: expected mode=kernel or mode=cudagraph")
+    return parts[0], mode
+
+
 def resolve_selection(args: argparse.Namespace,
                       inv: Dict[str, List[Dict[str, str]]]) -> List[Case]:
     dup = _dup_ops(inv)
@@ -165,8 +217,8 @@ def resolve_selection(args: argparse.Namespace,
 
     dismissed = load_dismiss(args.dismiss)
 
-    def make_case(row: Dict[str, str]) -> Case:
-        return Case(row["repo"], row["op"], row["op_file"], _run_name(row, dup))
+    def make_case(row: Dict[str, str], mode: str = "kernel") -> Case:
+        return Case(row["repo"], row["op"], row["op_file"], _run_name(row, dup), mode)
 
     if args.all:
         cases = []
@@ -183,14 +235,29 @@ def resolve_selection(args: argparse.Namespace,
                 cases.append(make_case(r))
         return cases
 
-    specs: List[str] = list(args.ops or [])
+    specs: List[str] = []
+    modes: Dict[str, str] = {}
+
+    def add_line(line: str) -> None:
+        spec, mode = _spec_and_mode(line)
+        specs.append(spec)
+        if mode != "kernel":
+            modes[spec] = mode
+
+    for spec in (args.ops or []):
+        add_line(spec)
     if args.ops_file:
         for line in args.ops_file.read_text().splitlines():
             line = line.strip()
             if line and not line.startswith("#"):
-                specs.append(line)
+                add_line(line)
+    for name in op_list_names(getattr(args, "op_list", None)):
+        for line in op_list_path(name).read_text().splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                add_line(line)
     if not specs:
-        raise SystemExit(f"{LOG} no ops selected: use --all, --ops or --ops-file")
+        raise SystemExit(f"{LOG} no ops selected: use --all, --ops, --ops-file or --op-list")
 
     cases, errors = [], []
     for spec in specs:
@@ -205,7 +272,7 @@ def resolve_selection(args: argparse.Namespace,
             if row is None:
                 errors.append(f"{spec}: no such inventory entry")
                 continue
-            cases.append(make_case(row))
+            cases.append(make_case(row, modes.get(spec, "kernel")))
             continue
         rows = by_op.get((repo, op)) or []
         if not rows:
@@ -214,7 +281,7 @@ def resolve_selection(args: argparse.Namespace,
             files = ", ".join(r["op_file"] for r in rows)
             errors.append(f"{spec}: ambiguous, add @op_file (candidates: {files})")
         else:
-            cases.append(make_case(rows[0]))
+            cases.append(make_case(rows[0], modes.get(spec, "kernel")))
     if errors:
         for e in errors:
             print(f"{LOG} error: {e}", file=sys.stderr)
@@ -233,6 +300,10 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
                      help="ops to run (repo defaults to main; @op_file disambiguates duplicates)")
     sel.add_argument("--ops-file", type=Path, default=None,
                      help="file with one [repo:]op[@op_file] per line, # comments")
+    sel.add_argument("--op-list", action="append", default=None, metavar="NAME",
+                     help="operator list under ops/ (e.g. hopper-common, metax-common, "
+                          "metax-spec) or a path; 'auto' picks the detected backend's lists "
+                          "(nvidia: hopper-common; metax: metax-common + metax-spec); repeatable")
     sel.add_argument("--repos", nargs="*", default=None, choices=list(REPOS),
                      help="restrict --all to these repos (default: all)")
     sel.add_argument("--dismiss", type=Path, default=OPS_DIR / "dismiss.txt",
@@ -275,12 +346,75 @@ def visible_gpus(arg: Optional[str], backend=None) -> List[str]:
 
 def _smi(args: List[str]) -> Optional[str]:
     if backends.current().vendor != "nvidia":
-        return None  # the idle probe currently exists for NVIDIA only
+        return None  # nvidia-smi query; MetaX has _mxsmi below
     try:
         return subprocess.run(["nvidia-smi", *args], text=True, capture_output=True,
                               timeout=30, check=True).stdout
     except Exception:
         return None
+
+
+def _mxsmi(args: List[str]) -> Optional[str]:
+    """mx-smi output on MetaX, or None when it cannot be queried."""
+    if backends.current().vendor != "metax":
+        return None
+    try:
+        return subprocess.run(["mx-smi", *args], text=True, capture_output=True,
+                              timeout=30, check=True).stdout
+    except Exception:
+        return None
+
+
+def parse_metax_processes(text: str) -> Dict[str, List[str]]:
+    """{gpu index: process lines} from `mx-smi --show-process`."""
+    out: Dict[str, List[str]] = {}
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not (stripped.startswith("|") and stripped.endswith("|")):
+            continue
+        parts = stripped.strip("|").split()
+        if len(parts) < 4 or not (parts[0].isdigit() and parts[1].isdigit()
+                                  and parts[-1].isdigit()):
+            continue
+        name = " ".join(parts[2:-1])
+        out.setdefault(parts[0], []).append(f"pid {parts[1]} {name} ({parts[-1]} MiB)")
+    return out
+
+
+def parse_metax_memory(text: str) -> Dict[str, int]:
+    """{gpu index: vram used in MiB} from `mx-smi --show-memory`."""
+    out: Dict[str, int] = {}
+    gpu = None
+    for line in text.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("GPU#"):
+            gpu = stripped[4:].split()[0]
+            continue
+        if gpu is None or gpu in out:
+            continue
+        key, sep, value = stripped.partition(":")
+        if not sep or key.strip() != "vram used":
+            continue
+        number, _, unit = value.strip().partition(" ")
+        if number.isdigit() and unit.strip().upper() == "KB":
+            out[gpu] = int(number) // 1024
+    return out
+
+
+def _metax_gpu_users(gpu: str) -> Optional[List[str]]:
+    procs_text = _mxsmi(["-i", gpu, "--show-process"])
+    mem_text = _mxsmi(["-i", gpu, "--show-memory"])
+    if procs_text is None or mem_text is None:
+        return None
+    procs = parse_metax_processes(procs_text).get(gpu, [])
+    if procs:
+        return procs
+    used = parse_metax_memory(mem_text).get(gpu)
+    if used is None:
+        return None
+    if used >= BUSY_MEMORY_MIB:
+        return [f"{used} MiB in use by processes not visible here"]
+    return []
 
 
 def parse_gpus(text: str) -> Dict[str, Tuple[str, int]]:
@@ -307,9 +441,11 @@ def parse_compute_apps(text: str, uuid: str) -> List[str]:
 
 
 def gpu_users(gpu: str) -> Optional[List[str]]:
-    """What is using gpu (an nvidia-smi index or a GPU uuid): its processes, or the
-    memory in use when no process is listed; empty when idle, None if nvidia-smi
-    cannot tell."""
+    """What is using gpu (a device index or a GPU uuid): its processes, or the
+    memory in use when no process is listed; empty when idle, None when the
+    vendor's tool cannot tell."""
+    if backends.current().vendor == "metax":
+        return _metax_gpu_users(gpu)
     # -i asks about this GPU only: a query over all GPUs of a busy 8-GPU box takes
     # several seconds, and it is made before every run.
     gpus = _smi(["--query-gpu=index,uuid,memory.used", "--format=csv,noheader,nounits", "-i", gpu])
@@ -380,7 +516,7 @@ def _spawn(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
     # The batch arguments win: same-named variables from the caller's shell must
     # not leak into run_pytest.py. PARALLEL_WARMUP_GPUS: the batch already
     # shards across GPUs, so no per-op parallelism.
-    for key in ("PARALLEL_WARMUP_GPUS", "REPLAY_FROM", "SHAPE_FILE", "DTYPES"):
+    for key in ("PARALLEL_WARMUP_GPUS", "REPLAY_FROM", "SHAPE_FILE", "DTYPES", "BENCH_MODE"):
         env.pop(key, None)
     backend = backends.current()
     if backend.vendor == "nvidia":
@@ -399,6 +535,7 @@ def _spawn(case: Case, out_dir: Path, gpu: str, args: argparse.Namespace,
         "FLAGGEMS_PERF_COLOR": "never",
         "NO_COLOR": "1",
         "USE_FLAGTUNE": str(args.use_flagtune),
+        "BENCH_MODE": case.mode,
     })
     if args.shape_file:  # unset under replay: run_pytest.py reuses the A side's archive
         env["SHAPE_FILE"] = str(args.shape_file)

@@ -1,0 +1,18 @@
+# metax-spec: MetaX-specific operator tests
+# One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
+# Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
+# MetaX-only tests (vendor-gated); hopper-common/metax-common do not contain them.
+# perf_try_low_latency_gemm_metax_vs_base needs the external optest baseline recording
+# (op_vllm_perf_baseline.json); it skips when that file is absent.
+# metax_linear_tuning_policy needs upstream --mode cudagraph.
+
+main:layernorm@layer_norm
+main:metax_linear_tuning_policy@linear mode=cudagraph
+main:metax_paged_index_put_benchmark@metax_index_put_large_stride
+vllm:perf_dsv41_o_proj_metax_bf16@dsv41_o_proj
+vllm:perf_fused_norm_rope_metax@fused_norm_rope_metax
+vllm:perf_fused_norm_rope_metax_fp8_cache@fused_norm_rope_metax
+vllm:perf_metax_padded_topk_sigmoid@topk_sigmoid
+vllm:perf_metax_padded_topk_softmax@topk_softmax
+vllm:perf_try_low_latency_gemm_metax_vs_base@try_low_latency_gemm
+vllm:top_k_top_p_metax@top_k_top_p_metax

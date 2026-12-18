@@ -5,8 +5,8 @@ loaded but before any benchmark calls it. The device backend comes from
 `backends`:
 
 - backends whose torch device API exposes graph capture (`torch.cuda.CUDAGraph`
-  on NVIDIA/ROCm, `torch.npu.NPUGraph` on Ascend, ...) are timed in a captured
-  graph: synchronize, warm fn up for the caller's warmup budget
+  on NVIDIA, MetaX, PPU and Hygon, `torch.musa.MUSAGraph` on MTT) are timed in
+  a captured graph: synchronize, warm fn up for the caller's warmup budget
   (_warmup_before_capture), reject calls that synchronize with the host
   (_find_host_sync), then replay a graph of n back-to-back calls 10 times and
   take the median (_graph_bench). At most GRAPH_MAX_CALLS calls go into one
@@ -14,10 +14,7 @@ loaded but before any benchmark calls it. The device backend comes from
   out-of-memory capture is retried with one call per graph.
 - backends without graph capture keep the backend-aware
   `triton.testing.do_bench`, wrapped only so its launches are marked as the
-  measured region (timing_scope). Ascend benchmarks bypass
-  `triton.testing.do_bench` and call
-  `triton.backends.ascend.testing.do_bench_npu`; that entry point is wrapped
-  the same way, never replaced.
+  measured region (timing_scope).
 
 A call that cannot be captured falls back to plain do_bench and prints a
 BENCHMARK_DIRECT_NO_GRAPH marker into the log; a call that fails by itself,
@@ -401,27 +398,22 @@ def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
                               quantiles=quantiles, return_mode=return_mode)
 
 
-def _wrap_ascend_timing():
-    """Mark launches inside triton.backends.ascend.testing.do_bench_npu as
-    measured, without changing how Ascend times (its native profiler)."""
-    try:
-        from triton.backends.ascend import testing as ascend_testing
-    except Exception:
-        return False
-    original = getattr(ascend_testing, "do_bench_npu", None)
-    if original is None or getattr(original, "_zl_timing_wrapped", False):
-        return False
+def _wrap_cudagraph_timing(testing):
+    """Mark launches inside upstream's own do_bench_cudagraph as measured.
 
-    def wrapped(funcs, *args, **kwargs):
-        if isinstance(funcs, list):
-            funcs = [timing_scope.timed(fn) for fn in funcs]
-        else:
-            funcs = timing_scope.timed(funcs)
-        return original(funcs, *args, **kwargs)
+    Only benchmarks explicitly run with --mode cudagraph call it (zl_bench's
+    default mode is kernel); marking keeps their launches attributed to the
+    result row and its IR files.
+    """
+    original = getattr(testing, "do_bench_cudagraph", None)
+    if original is None or getattr(original, "_zl_timing_wrapped", False):
+        return
+
+    def wrapped(fn, *args, **kwargs):
+        return original(timing_scope.timed(fn), *args, **kwargs)
 
     wrapped._zl_timing_wrapped = True
-    ascend_testing.do_bench_npu = wrapped
-    return True
+    testing.do_bench_cudagraph = wrapped
 
 
 def pytest_configure(config):
@@ -438,6 +430,7 @@ def pytest_configure(config):
         raise pytest.UsageError(str(exc)) from None
     _BACKEND = backends.current()
     _ORIGINAL_DO_BENCH = triton.testing.do_bench
+    _wrap_cudagraph_timing(triton.testing)
     if _BACKEND.graphs_supported():
         triton.testing.do_bench = _patched_do_bench
         print(f"{tag('[graph-timing-plugin]')} triton.testing.do_bench → graph timing "
@@ -450,8 +443,5 @@ def pytest_configure(config):
                   file=sys.stderr, flush=True)
         return
     triton.testing.do_bench = _plain_do_bench
-    note = f"{tag('[graph-timing-plugin]')} {_BACKEND} has no graph capture API; " \
-           "triton.testing.do_bench kept (measurements still tracked)"
-    if _BACKEND.vendor == "ascend" and _wrap_ascend_timing():
-        note += "; triton.backends.ascend.testing.do_bench_npu wrapped"
-    print(note, file=sys.stderr, flush=True)
+    print(f"{tag('[graph-timing-plugin]')} {_BACKEND} has no graph capture API; "
+          "triton.testing.do_bench kept (measurements still tracked)", file=sys.stderr, flush=True)

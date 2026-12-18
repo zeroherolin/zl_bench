@@ -59,6 +59,27 @@ def test_backward_shape_cap_is_preserved(monkeypatch):
     assert b.shapes == [(9, 9)]
 
 
+def test_layernorm_class_entry_wins_over_shared_op_name(monkeypatch):
+    # MetaX's test_layernorm shares op_name layer_norm with the generic
+    # benchmark but reads (input_shape, normalized_shape, eps) from the class key.
+    entries = {
+        "layer_norm": {"shapes": [[20, 6, 65536]]},
+        "LayernormBenchmark": {"shapes": [[[1, 40999], [40999], "1e-05"]]},
+    }
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class LayernormBenchmark(FakeBenchmark):
+        pass
+
+    b = LayernormBenchmark("layer_norm", [(20, 6, 65536)])
+    b.shapes = [(20, 6, 65536)]
+    plugin._apply_entry(b)
+    assert b.shapes == [([1, 40999], [40999], "1e-05")]
+    source, problem = plugin._shape_source(
+        "layer_norm", LayernormBenchmark, [plugin._freeze(s) for s in b.shapes], "")
+    assert "class key 'LayernormBenchmark'" in source and problem is None
+
+
 def test_standard_input_fn_signature():
     assert plugin._takes_shape_dtype_device(lambda shape, dtype, device: None)
     assert not plugin._takes_shape_dtype_device(lambda b, m, n, k, dtype, device, t: None)

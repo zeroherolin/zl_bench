@@ -450,7 +450,7 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
               "# Top-level keys: FlagGems op_name or Benchmark class name (upstream's\n"
               "# fallback chain); ops with neither use their base-class DEFAULT_SHAPES.\n"
               "# A key may be scoped to a repo (`vllm:<name>`), a vendor\n"
-              "# (`ascend:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <\n"
+              "# (`metax:<name>`) or both (`vllm@mthreads:<name>`); precedence plain <\n"
               "# repo < vendor < repo@vendor; see shape_set.py.\n"
               "# Keys other than the curated ones come from upstream core_shapes.yaml"
               + (" (one shape kept)" if one_shape else "") + ".\n")

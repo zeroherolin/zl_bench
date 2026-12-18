@@ -64,6 +64,21 @@ def _triton_dir(env: dict) -> str:
         return ""
 
 
+# Upstream benchmarks with an optest baseline look for a recording under an
+# external optest path. Some ship the recording beside the benchmark instead;
+# point their env override at the checkout's copy unless the caller chose one.
+_BASELINE_ENV = (
+    ("FLAGGEMS_FNR_BASE_DATA", ("benchmark", "base_data", "fused_norm_rope_h100.json")),
+)
+
+
+def _baseline_env(flaggems_dir: Path, env: dict) -> None:
+    for key, rel in _BASELINE_ENV:
+        baseline = flaggems_dir.joinpath(*rel)
+        if not env.get(key) and baseline.is_file():
+            env[key] = str(baseline)
+
+
 def _paint(enabled: bool, code: str, text: str) -> str:
     return f"\x1b[{code}m{text}\x1b[0m" if enabled else text
 
@@ -80,6 +95,10 @@ def main() -> int:
     dtypes = os.environ.get("DTYPES", "")
     replay_from = os.environ.get("REPLAY_FROM", "")
     perf_color = os.environ.get("FLAGGEMS_PERF_COLOR", "")
+    bench_mode = os.environ.get("BENCH_MODE", "kernel").strip() or "kernel"
+    if bench_mode not in ("kernel", "cudagraph"):
+        print(f"!!! BENCH_MODE={bench_mode!r}: expected kernel or cudagraph", file=sys.stderr)
+        return 2
 
     if not shape_source:
         if replay_from and (Path(replay_from) / "shapes.yaml").is_file():
@@ -137,6 +156,7 @@ def main() -> int:
     run_env["FLAGGEMS_PERF_COLOR"] = perf_color
     run_env["FLAGGEMS_PERF_CURRENT_OP"] = op
     run_env["PYTHONUNBUFFERED"] = "1"
+    _baseline_env(flaggems_dir, run_env)
 
     # Resolve repo/vendor scopes into the run's shapes.yaml (shared by replay too).
     resolve = subprocess.run(
@@ -184,7 +204,8 @@ def main() -> int:
             stream.flush()
 
     try:
-        log_line(bold(f">>> op={op}  mode={mode_desc}  USE_FLAGTUNE={use_flagtune}"), sys.stdout)
+        log_line(bold(f">>> op={op}  mode={mode_desc}  bench_mode={bench_mode}  "
+                      f"USE_FLAGTUNE={use_flagtune}"), sys.stdout)
         label = subprocess.run(
             [sys.executable, str(PYTHON_DIR / "shape_set.py"), "label", str(flaggems_dir)],
             env=run_env, capture_output=True, text=True, check=False).stdout.strip()
@@ -225,7 +246,7 @@ def main() -> int:
             cmd += ["-p", plugin]
         if color:
             cmd.append("--color=yes")
-        cmd += ["--shape_file", shape_file, "--level", "core", "--mode", "kernel", *dtype_args]
+        cmd += ["--shape_file", shape_file, "--level", "core", "--mode", bench_mode, *dtype_args]
 
         status = 0
         proc = None

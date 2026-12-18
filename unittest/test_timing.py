@@ -41,6 +41,23 @@ def test_summarize_matches_do_bench_modes():
     assert gt.summarize(times, [0.0, 1.0], "mean") == [1.0, 4.0]
 
 
+def test_cudagraph_mode_launches_are_marked_as_measured():
+    import timing_scope
+
+    class Testing:
+        def do_bench_cudagraph(self, fn, rep=100):
+            fn()
+
+    seen = []
+    testing = Testing()
+    gt._wrap_cudagraph_timing(testing)
+    testing.do_bench_cudagraph(lambda: seen.append(timing_scope.in_measurement()))
+    assert seen == [True]
+    wrapped = testing.do_bench_cudagraph
+    gt._wrap_cudagraph_timing(testing)
+    assert testing.do_bench_cudagraph is wrapped  # not wrapped twice
+
+
 @pytest.mark.parametrize("text, fatal", [
     ("CUDA error: an illegal memory access was encountered", True),
     ("operation not permitted when stream is capturing. Compile with `TORCH_USE_CUDA_DSA` to "

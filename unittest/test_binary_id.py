@@ -80,9 +80,9 @@ def test_a_big_endian_image_is_hashed_whole():
     assert fp("k", bytes(big), META) != fp("k", _elf([TEXT, INFO]), META)
 
 
-def test_backend_specific_launch_fields_change_the_id():
+def test_target_platform_launch_fields_change_the_id():
     image = _elf([TEXT, INFO])
     base = binary_id.fingerprint("k", image, META)
-    assert binary_id.fingerprint("k", image, dict(META, is_pure_simt=True)) != base
-    assert binary_id.fingerprint("k", image, dict(META, workspace_size=4096)) != base
-    assert binary_id.fingerprint("k", image, dict(META, mix_mode=1)) != base
+    assert binary_id.fingerprint("k", image, dict(META, launch_pdl=True)) != base
+    assert binary_id.fingerprint("k", image, dict(META, tmem_size=65536)) != base
+    assert binary_id.fingerprint("k", image, dict(META, global_scratch_size=4096)) != base

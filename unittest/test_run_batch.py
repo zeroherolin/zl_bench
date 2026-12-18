@@ -32,8 +32,8 @@ INVENTORY = {
 def _args(tmp_path, **kw):
     dismiss = tmp_path / "dismiss.txt"
     dismiss.write_text("# comment\ndismissed\nvllm:nothing\n")
-    base = {"all": False, "ops": None, "ops_file": None, "repos": None, "dismiss": dismiss,
-                "include_marked_skip": False}
+    base = {"all": False, "ops": None, "ops_file": None, "op_list": None, "repos": None,
+                "dismiss": dismiss, "include_marked_skip": False}
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -70,6 +70,96 @@ def test_select_rejects_bad_specs(tmp_path, spec):
         run_batch.resolve_selection(_args(tmp_path, ops=[spec]), INVENTORY)
 
 
+def test_op_list_entries_can_ask_for_cudagraph_mode(tmp_path):
+    lst = tmp_path / "custom-list.txt"
+    lst.write_text("# list\nmain:abs@abs\nvllm:abs mode=cudagraph\n")
+    cases = run_batch.resolve_selection(_args(tmp_path, op_list=[str(lst)]), INVENTORY)
+    assert [(c.key, c.mode) for c in cases] == [
+        ("main:abs@abs", "kernel"), ("vllm:abs@abs", "cudagraph")]
+
+
+def test_op_list_rejects_an_unknown_mode(tmp_path):
+    with pytest.raises(SystemExit):
+        run_batch._spec_and_mode("main:abs@abs mode=operator")
+
+
+def test_auto_op_lists_follow_the_backend():
+    import backends
+    assert run_batch.op_list_names(["auto"], backends.detect("nvidia")) == ["hopper-common"]
+    assert run_batch.op_list_names(["auto"], backends.detect("metax")) == [
+        "metax-common", "metax-spec"]
+    with pytest.raises(SystemExit):
+        run_batch.op_list_names(["auto"], backends.detect("thead"))
+
+
+def test_committed_op_lists_select_from_the_inventory(tmp_path):
+    inv = run_batch.load_inventory()
+    for name in ("hopper-common", "metax-common", "metax-spec"):
+        cases = run_batch.resolve_selection(_args(tmp_path, op_list=[name]), inv)
+        assert cases, name
+    spec = run_batch.resolve_selection(_args(tmp_path, op_list=["metax-spec"]), inv)
+    assert any(c.key == "main:metax_linear_tuning_policy@linear" and c.mode == "cudagraph"
+               for c in spec)
+
+
+MX_PROC = """\
++---------------------------------------------------------------------------------+
+| Process:                                                                        |
+|  GPU                    PID         Process Name                 GPU Memory     |
+|                                                                  Usage(MiB)     |
+|=================================================================================|
+|  5                  1015188         python                       404            |
+|  6                  202             /usr/bin/foo bar             12             |
+|  no process found                                                               |
++---------------------------------------------------------------------------------+
+"""
+MX_MEM = """\
+Attached GPUs                                     : 8
+GPU#5  MXC550  0000:ba:00.0
+    Memory
+        vis_vram used                             : 999999 KB
+        vram used                                 : 883008 KB
+        vram usage                                : 1.3 %
+GPU#7  MXC550  0000:da:00.0
+    Memory
+        vis_vram used                             : 900000 KB
+        vram used                                 : 900000 KB
+        vram usage                                : 1.3 %
+End of Log
+"""
+
+
+def test_metax_probe_output_parsing():
+    assert run_batch.parse_metax_processes(MX_PROC) == {
+        "5": ["pid 1015188 python (404 MiB)"],
+        "6": ["pid 202 /usr/bin/foo bar (12 MiB)"]}
+    assert run_batch.parse_metax_memory(MX_MEM) == {"5": 862, "7": 878}
+
+
+def test_gpu_users_uses_mx_smi_on_metax(monkeypatch):
+    import backends
+    monkeypatch.setattr(backends, "_CURRENT", backends.detect("metax"))
+    responses = {"5": MX_PROC, "7": MX_PROC, "8": MX_PROC}
+
+    def fake(args):
+        gpu = args[args.index("-i") + 1]
+        if "--show-process" in args:
+            return responses.get(gpu, "")
+        if gpu == "7":
+            return MX_MEM
+        if gpu == "8":
+            return MX_MEM.replace("GPU#7", "GPU#8").replace(
+                "vram used                                 : 900000 KB",
+                "vram used                                 : 2000000 KB")
+        return ""
+
+    monkeypatch.setattr(run_batch, "_mxsmi", fake)
+    assert run_batch.gpu_users("5") == ["pid 1015188 python (404 MiB)"]
+    assert run_batch.gpu_users("7") == []
+    assert run_batch.gpu_users("8") == ["1953 MiB in use by processes not visible here"]
+    assert run_batch.gpu_users("9") is None
+
+
 def test_partition_is_stable_and_complete(tmp_path):
     cases = run_batch.resolve_selection(_args(tmp_path, all=True), INVENTORY)
     first = run_batch.partition(cases, ["0", "1", "2"])
@@ -92,6 +182,8 @@ def test_gpu_parsing():
 
 
 def test_gpu_users(monkeypatch):
+    import backends
+    monkeypatch.setattr(backends, "_CURRENT", backends.detect("nvidia"))
     out = {"--query-gpu=index,uuid,memory.used": SMI_GPUS}
     monkeypatch.setattr(run_batch, "_smi", lambda args: out.get(args[0], SMI_APPS))
     assert run_batch.gpu_users("0") == []
@@ -112,6 +204,8 @@ def test_wait_for_idle_gpu_policies(monkeypatch):
 
 def test_gpu_users_asks_about_one_gpu(monkeypatch):
     # a query over every GPU of a busy box takes seconds, and one is made before each run
+    import backends
+    monkeypatch.setattr(backends, "_CURRENT", backends.detect("nvidia"))
     asked = []
     monkeypatch.setattr(run_batch, "_smi", lambda args: asked.append(args) or "")
     run_batch.gpu_users("GPU-bbb")

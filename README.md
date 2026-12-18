@@ -5,30 +5,17 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](pyproject.toml)
 [![Triton 3.6 (FlagTree)](https://img.shields.io/badge/Triton-3.6%20%28FlagTree%29-6E40C9)](https://github.com/flagos-ai/FlagTree)
-[![Tested on: NVIDIA Hopper](https://img.shields.io/badge/tested%20on-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#requirements--installation)
 [![Built on FlagGems](https://img.shields.io/badge/built%20on-FlagGems-0969DA)](https://github.com/flagos-ai/FlagGems)
 [![Built on FlagGems-vllm](https://img.shields.io/badge/built%20on-FlagGems--vllm-0969DA)](https://github.com/flagos-ai/FlagGems-vllm)
 [![Tests: pytest](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](unittest)
+[![Backend: NVIDIA Hopper](https://img.shields.io/badge/Backend-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#requirements--installation)
+[![Backend: MetaX C550](https://img.shields.io/badge/Backend-MetaX%20C550-C8102E)](#requirements--installation)
 
 **English** | [简体中文](README.zh-CN.md)
 
 zl_bench is a set of pytest plugins and drivers for the benchmark suites of [FlagGems](https://github.com/flagos-ai/FlagGems) and [FlagGems-vllm](https://github.com/flagos-ai/FlagGems-vllm). It measures how a change to the [FlagTree](https://github.com/flagos-ai/FlagTree) Triton compiler affects operator performance while keeping tuning, timing and compiler noise under control.
 
 </div>
-
-## Contents
-
-- [Features](#features)
-- [Tested versions](#tested-versions)
-- [Requirements & installation](#requirements--installation)
-- [Quick start](#quick-start)
-- [Usage](#usage)
-- [Configuration](#configuration)
-- [Outputs](#outputs)
-- [Keeping up with upstream](#keeping-up-with-upstream)
-- [FAQ](#faq)
-- [Development](#development)
-- [License](#license)
 
 ## Features
 
@@ -37,6 +24,7 @@ zl_bench is a set of pytest plugins and drivers for the benchmark suites of [Fla
 - **IR and compile-diff gate.** Each run records its main IR per shape and ttir for offline recompilation; `ir_gate.py` recompiles only the variants a compiler change touches.
 - **Statistical A/B and batch screening.** Interleaved rounds with per-row verdicts, plus a resumable multi-device batch driver.
 - **Authoritative shapes.** One yaml decides shapes for every benchmark, including ones that hardcode their own.
+- **Per-platform operator lists.** `ops/hopper-common.txt`, `ops/metax-common.txt` and `ops/metax-spec.txt` separate the common benchmark path from MetaX-specific tests; shapes are shared across target platforms.
 
 Design details and rationale: [docs/design.md](docs/design.md).
 
@@ -50,11 +38,21 @@ zl_bench patches upstream internals and is tied to the versions it was checked a
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-Environment used for validation: NVIDIA H20 (Hopper), CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2. After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
+Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2) and MetaX C550 (MACA 3.7.0.38, PyTorch 2.8.0+metax3.7.0.7, Python 3.12, vLLM 0.20.0). After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
 
 ## Requirements & installation
 
-- A FlagTree-supported GPU; developed and tested on NVIDIA H20. Other vendors are prepared through `python/backends.py` (vendor detection, visibility variables, compiler stages, artifacts and launch metadata). The idle probe is NVIDIA-only for now.
+- One of the five target platforms (`python/backends.py` knows only these). Validated platforms carry a `Backend:` badge above; the others are wired in `python/backends.py` and await on-machine validation:
+
+| Platform | Upstream vendor key | Validation |
+|---|---|---|
+| NVIDIA Hopper | `nvidia` | validated on `H20-3e` |
+| PPU ZW810E | `thead` | pending |
+| MTT S5000 | `mthreads` | pending |
+| MetaX C550 | `metax` | validated |
+| HCU BW1000 | `hygon` | pending |
+
+  The idle probe covers NVIDIA (`nvidia-smi`) and MetaX (`mx-smi`); the other target platforms warn once and proceed.
 - Python 3.10+, PyTorch, and a FlagTree build of Triton 3.6.
 - Checkouts of FlagGems and/or FlagGems-vllm.
 
@@ -76,7 +74,7 @@ To test an uninstalled FlagTree build, prepend its `python/` directory: `PYTHONP
 
 ## Quick start
 
-Check that the device is idle (`nvidia-smi` on NVIDIA), then run one op in record mode:
+Check that the device is idle (`nvidia-smi` on NVIDIA, `mx-smi` on MetaX), then run one op in record mode:
 
 ```bash
 cd zl_bench
@@ -106,7 +104,7 @@ FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
 SHAPE_FILE=shape/all_ops_single.yaml python python/run_pytest.py               # another shape set
 ```
 
-Measurement is one process on one device. Select devices with the backend's visibility variable (`CUDA_VISIBLE_DEVICES`, `ASCEND_RT_VISIBLE_DEVICES`, `MUSA_VISIBLE_DEVICES`, ...; full table in `python/backends.py`). The top of `run.log` records the backend, Triton path, git revisions and `FLAGTREE_*`/`TRITON_*`/`MLIR_*` variables.
+Measurement is one process on one device. Select devices with the platform's visibility variable (`CUDA_VISIBLE_DEVICES` for NVIDIA/PPU, `MACA_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for MetaX, `MUSA_VISIBLE_DEVICES` for MTT, `HIP_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for Hygon; full table in `python/backends.py`). The top of `run.log` records the backend, Triton path, git revisions and `FLAGTREE_*`/`TRITON_*`/`MLIR_*` variables.
 
 ### Compare compilers (A/B)
 
@@ -155,6 +153,8 @@ python python/ab_compare.py runs/ab_dev --gate runs/gate_dev -v --csv runs/ab_de
 
 ```bash
 python python/run_batch.py --all --gpus 0,1,2,3,4,5,6,7 --dtypes bfloat16
+python python/run_batch.py --op-list auto --gpus 0,1                       # nvidia: hopper-common; metax: metax-common + metax-spec
+python python/run_batch.py --op-list metax-common --op-list metax-spec
 python python/run_batch.py --ops softmax vllm:fused_marlin_moe_w4a16_mxfp4 nextafter_@nextafter_
 python python/run_batch.py --ops-file my_ops.txt --shape-file shape/all_ops_multi.yaml
 python python/run_batch.py --all --batch-dir runs/batch_xxx --resume
@@ -164,7 +164,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - Each op runs in its own process with its own dir. `--op-timeout` defaults to 1800 s; failures and signal kills retry up to twice; `--resume` reuses PASS/SKIP ops.
 - With `--dtypes`, unsupported dtypes rerun without the filter; other failures without a SUCCESS row get one final unfiltered run.
 - `ops_status.csv` notes count `no_graph_rows`, `replay_fallback`, `graph_oom_retry` and flag `shape_keys_unused` / `ir_dump_failed`.
-- On NVIDIA, an op waits until its GPU is idle (`--busy-gpu wait`); other vendors warn once and proceed. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
+- On NVIDIA and MetaX, an op waits until its GPU is idle (`--busy-gpu wait`); the other target platforms warn once and proceed. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
 - Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops.
 
 ### Parallel autotune sweep
@@ -188,10 +188,15 @@ The sweep runs on N visible devices and the measurement remains serial on one de
 | `DTYPES` | empty (upstream sweep) | space-separated dtype whitelist |
 | `REPLAY_FROM` | empty (record mode) | run dir whose autotune choices to replay |
 | `USE_FLAGTUNE` | `0` | `1` for the FlagTune expanded space; same on both A/B sides |
+| `BENCH_MODE` | `kernel` | upstream `--mode`: `kernel` or `cudagraph`; a list entry may override it |
 | `PARALLEL_WARMUP_GPUS` | empty (serial) | sweep shards across N ≥ 2 visible devices |
 | `GRAPH_MAX_CALLS` | `1000` | max calls per captured graph; `0` = no cap |
 | `OUT_DIR` | `runs/<op>_<timestamp>` | output directory |
 | `FLAGGEMS_PERF_COLOR` | auto by tty | `always` / `never`; `run.log` is always plain |
+
+### Operator lists
+
+`ops/hopper-common.txt`, `ops/metax-common.txt` and `ops/metax-spec.txt` list the operator tests per platform path. Entries use the `--ops-file` format (`[repo:]op[@op_file]`); an entry may add `mode=cudagraph` (used by `main:metax_linear_tuning_policy@linear`). `--op-list NAME` (repeatable) selects a list from `ops/`, and `--op-list auto` picks the detected platform's lists: NVIDIA Hopper walks `hopper-common`; MetaX C550 walks `metax-common` plus `metax-spec`. Shape sets are shared by all target platforms.
 
 ### Shape sets
 
@@ -204,7 +209,7 @@ softmax:
   - [64, 512, 512]
 ```
 
-- Keys may be scoped: `vllm:<name>`, `ascend:<name>`, or `vllm@mthreads:<name>` (precedence plain < repo < vendor < repo@vendor). `run_pytest.py` resolves scopes into the run's archived `shapes.yaml`.
+- Keys may be scoped: `vllm:<name>`, `metax:<name>`, or `vllm@mthreads:<name>` (precedence plain < repo < vendor < repo@vendor). `run_pytest.py` resolves scopes into the run's archived `shapes.yaml`.
 - Both shipped sets include upstream `core_shapes.yaml` keys; ops without an entry fall back to upstream's shapes (all hardcoded shapes for benchmarks that ignore the yaml).
 - Logs report the shape source and print `SHAPE_KEYS_UNUSED` on a mismatch; `gen_inventory.py --check-shapes` validates sets offline. Details: [shape override](docs/design.md#shape-override).
 
@@ -264,7 +269,7 @@ zl_bench/
 │   └── backends.py / binary_id.py / fg_benchmark.py / shape_scope.py / term_style.py / timing_scope.py
 ├── unittest/                  unit tests of the device-free logic
 ├── docs/                      design notes (English / 简体中文)
-├── ops/                       inventories and batch exclusion list
+├── ops/                       inventories, batch exclusion list and per-backend operator lists
 └── shape/                     shape sets
 ```
 

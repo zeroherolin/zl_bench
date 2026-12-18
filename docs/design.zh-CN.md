@@ -6,6 +6,7 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 
 - [插件](#插件)
 - [后端](#后端)
+- [算子列表](#算子列表)
 - [为什么要 replay](#为什么要-replay)
 - [计时](#计时)
 - [IR 落盘](#ir-落盘)
@@ -24,44 +25,48 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 | `python/seed.py` | 固定 random、numpy、torch 的种子，数据相关算子（sort、topk 等）的输入逐字节一致 | 不关 |
 | `python/shape_override.py` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
 | `python/autotune_record.py` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
-| `python/graph_timing.py` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；回退时打标记（见[计时](#计时)） | 需要与别人的普通 `do_bench` 数字对齐时 |
+| `python/graph_timing.py` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；回退时打标记（见[计时](#计时)）；同时为 `mode=cudagraph` 条目包装上游 `do_bench_cudagraph` 的计时范围 | 需要与别人的普通 `do_bench` 数字对齐时 |
 | `python/pretty_report.py` | 把结果表中所有行都相同的输入折叠起来并着色；列名和 `SUCCESS`/`FAILED`/`SKIPPED` 字样保持上游原样，日志解析不受影响 | 需要与上游原始表格逐字一致时 |
 | `python/ir_dump.py` | 记录每个编译变体、它在各 shape 下的实际使用和每个结果行运行过的 kernel，退出时写出 `ir/`、`ttir/` 与 `rows.tsv`（见 [IR 落盘](#ir-落盘)） | 不关 |
 
 ## 后端
 
-zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不是假定 NVIDIA。`python/backends.py` 是唯一了解厂商差异的地方：
+zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不是假定 NVIDIA。`python/backends.py` 是唯一了解平台差异的地方，且只支持以下五款目标平台（已验证的平台在 README 顶部带有 `Backend:` 徽章）：
 
-| 厂商 | torch 设备 API | 可见性环境变量（依次读取，绑定时全部设置） | 查询命令 | FlagTree target / 最终产物 |
-|---|---|---|---|---|
-| nvidia | `torch.cuda` | `CUDA_VISIBLE_DEVICES` | `nvidia-smi` | `cuda` / `cubin` |
-| amd | `torch.cuda`（ROCm） | `ROCR_VISIBLE_DEVICES`、`HIP_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `rocm-smi` | `hip` / `hsaco` |
-| hygon | `torch.cuda`（HCU） | `HIP_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `hy-smi` | `hip` / `hsaco` |
-| ascend | `torch.npu` | `ASCEND_RT_VISIBLE_DEVICES`、`NPU_VISIBLE_DEVICES` | `npu-smi info` | `npu` / `npubin` |
-| mthreads | `torch.musa` | `MUSA_VISIBLE_DEVICES` | `mthreads-gmi` | `musa` / `mubin` |
-| metax | `torch.cuda`（MACA） | `MACA_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `mx-smi` | `maca` / `mcfatbin` |
-| cambricon | `torch.mlu` | `MLU_VISIBLE_DEVICES` | `cnmon` | `mlu` |
-| iluvatar | `torch.cuda` | `ILUVATAR_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `ixsmi` | `corex` / `cubin` |
-| thead | `torch.cuda`（PPU） | `CUDA_VISIBLE_DEVICES` | `ppu-smi` | `cuda` / `hgbin` |
-| enflame | `torch.gcu` | `TOPS_VISIBLE_DEVICES` | — | `gcu` / `fatbin` |
-| sunrise | `torch.ptpu` | `TANG_VISIBLE_DEVICES` | `pt_smi` | `ptpu` / `stcu` |
-| tsingmicro | `torch.txda` | `TXDA_VISIBLE_DEVICES` | `tsm_smi` | `txda` / `so` |
-| 其他 | 见 `VendorSpec` | 见 `VendorSpec` | — | 如 `xpu` / `xpubin`、`cpu` / `so` |
+| 平台 | 上游厂商键 | torch 设备 API | 可见性环境变量（依次读取，绑定时全部设置） | 查询命令 | FlagTree target / 最终产物 |
+|---|---|---|---|---|---|
+| NVIDIA Hopper | `nvidia` | `torch.cuda` | `CUDA_VISIBLE_DEVICES` | `nvidia-smi` | `cuda` / `cubin` |
+| PPU ZW810E | `thead` | `torch.cuda` | `CUDA_VISIBLE_DEVICES` | `ppu-smi` | `ppu` / `hgbin` |
+| MTT S5000 | `mthreads` | `torch.musa` | `MUSA_VISIBLE_DEVICES` | `mthreads-gmi` | `musa` / `mubin` |
+| MetaX C550 | `metax` | `torch.cuda` | `MACA_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `mx-smi` | `maca` / `mcfatbin` |
+| HCU BW1000 | `hygon` | `torch.cuda` | `HIP_VISIBLE_DEVICES`、`CUDA_VISIBLE_DEVICES` | `hy-smi` | `hip` / `hsaco` |
+
+`cpu` 只是测试和无加速器宿主机使用的无设备回退，不是目标平台。
 
 ### 上游如何做多后端特化
 
-- **FlagGems / FlagGems-vllm 的厂商选择。** `DeviceDetector` 先看环境变量覆盖（`GEMS_VENDOR`、`FLAGGEMS_VENDOR`、`GEMS_BACKEND`、`FLAGGEMS_BACKEND`、`DNN_VENDOR`，以及 `PPU_SDK`），再看 torch 属性（`torch.npu`、`torch.musa`、`torch.mlu`、`torch.gcu`、`torch.__hcu_version__`、`torch.corex`、`torch.ptpu`、`torch.supa`、`torch.lpu`，或 `torch.cuda` 配合 `torch.version.hip` / NVIDIA 设备名），最后尝试设备查询命令。每个厂商包提供自己的 `VendorDescriptor`（torch 设备名、dispatch key、dtype 支持、Triton extra 与 TLE 标记）、算子覆盖和调优配置，部分厂商还有自己的 `core_shapes.yaml`（enflame、kunlunxin）。公共运行时暴露 `torch_device_fn = torch.<device_name>`，benchmark 代码用它建张量、同步和操作 stream。分卡使用上表的可见性环境变量。
-- **FlagTree 的 target 与编译流水线。** `GPUTarget(backend, arch, warp_size)` 选择后端编译器和驱动；`backend.add_stages()` 定义流水线及最终产物：nvidia `ttir → ttgir → llir → ptx → cubin`；amd/hcu `ttir → ttgir → llir → amdgcn → hsaco`；mthreads `ttir → ttgir → llir → mubin`；metax `ttir → ttgir → mlir → llir → mcfatbin`；ascend `ttir → ttadapter → mlirbc → bcmlir → npubin`（纯 SIMT 路径为 `ttir → npubin`）；ppu `ttir → ttgir → llir → hgbin`；enflame 多 `gcuir`，evas 为 `elf`，sunrise 为 `stcu`，xpu 为 `xpubin` 等。metadata JSON 记录 `target {backend, arch, warp_size}` 以及各启动器读取的字段（`shared`、`num_warps`、scratch 大小、`launch_pdl`；Ascend 的 `shared_mem_dynamic_size`、`workspace_size`、`is_pure_simt`、`mix_mode`）。驱动的 `get_device_interface()` 返回 torch 设备模块（`torch.cuda`、`torch.npu`、`torch.musa`、`torch.gcu` 等），`triton.testing.do_bench` 用该模块的 event 计时；`do_bench_cudagraph` 只适用于 CUDA 式接口，Ascend 另有 `triton.backends.ascend.testing.do_bench_npu` 并由 FlagGems 选择使用。
+- **FlagGems / FlagGems-vllm 的厂商选择。** `DeviceDetector` 先看环境变量覆盖（`GEMS_VENDOR`、`FLAGGEMS_VENDOR`、`GEMS_BACKEND`、`FLAGGEMS_BACKEND`、`DNN_VENDOR`，以及 `PPU_SDK`），再看 torch 属性（`torch.musa`、`torch.__hcu_version__`、`torch.version.maca` 或 MetaX 设备名、`torch.version.hip` 或 Hygon 设备名、`torch.cuda` 配合 NVIDIA 或 PPU 设备名），最后尝试设备查询命令（`nvidia-smi`、`ppu-smi`、`mthreads-gmi`、`mx-smi`、`hy-smi`）。每个厂商包提供自己的 `VendorDescriptor`（torch 设备名、dispatch key、dtype 支持、Triton extra 与 TLE 标记）、算子覆盖和调优配置。公共运行时暴露 `torch_device_fn = torch.<device_name>`，benchmark 代码用它建张量、同步和操作 stream。分卡使用上表的可见性环境变量。
+- **FlagTree 的 target 与编译流水线。** `GPUTarget(backend, arch, warp_size)` 选择后端编译器和驱动；`backend.add_stages()` 定义流水线及最终产物：nvidia `ttir → ttgir → llir → ptx → cubin`；thead/ppu `ttir → ttgir → llir → hgbin`；mthreads `ttir → ttgir → llir → mubin`；metax `ttir → ttgir → mlir → llir → mcfatbin`；hygon/hcu `ttir → ttgir → llir → amdgcn → hsaco`。metadata JSON 记录 `target {backend, arch, warp_size}` 以及各启动器读取的字段（`shared`、`num_warps`、scratch 大小、`launch_pdl`、`tmem_size` 等）。驱动的 `get_device_interface()` 返回 torch 设备模块（`torch.cuda` 或 `torch.musa`），`triton.testing.do_bench` 用该模块的 event 计时；`do_bench_cudagraph` 是 CUDA 式接口，在提供它的平台上使用。
 
 ### zl_bench 的适配方式
 
-- **设备层（`backends.py`）。** 探测顺序与上游一致，`current()` 每个进程只探测一次。其余代码不直接写厂商 API，只通过统一接口读取 `device_count`、`is_available`、`synchronize`、`empty_cache` 和 graph 类（`CUDAGraph`、`NPUGraph` 等），通过 `visible_tokens` / `pin_env` 读取和绑定可见性变量；离线编译 worker 会把所有厂商的可见性变量清空。
-- **计时与随机种子。** `graph_timing` 只在设备 API 同时提供 `graph` 与 graph 类时使用 graph capture；否则保留原后端自适应的 `triton.testing.do_bench`（仍用 `timing_scope` 包装），在 Ascend 上还同样包装 `triton.backends.ascend.testing.do_bench_npu`，不替换它的 profiler 计时。`seed` 在设备 API 提供 `manual_seed_all` 时调用它。
-- **调度。** `run_batch`、`ab_run`、`parallel_warmup` 绑卡时把该厂商的所有可见性变量设成同一个 token；读取继承的分片 token 时取第一个已设置的变量。空闲探测目前仍只实现 NVIDIA（nvidia-smi）：其他厂商打印一次警告后继续。
-- **IR 产物。** 编译监听把 `metadata_group` 的 stage 顺序写入 `__constexprs.json` 旁注（Triton 的 cache group 文件和文件名推断作为回退）。主 IR 是 `ttir` 之后的第一个 stage；后端直接降到二进制时主 IR 就是 `ttir`，最终产物是最后一个 stage。`ir_dump` 写出 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>` 以及所有后端通用的 `ttir/`。`binary_id` 对 little-endian ELF64 镜像（cubin、hsaco 等）去掉调试段后取摘要，其他容器按整文件取摘要；`LAUNCH_META` 汇总各后端的启动器字段。
+- **设备层（`backends.py`）。** 探测顺序与上游一致，同时识别 `FLAGTREE_BACKEND` 与 `torch.version.maca`；`current()` 每个进程只探测一次，每个厂商带有规范的平台名称。其余代码不直接写厂商 API，只通过统一接口读取 `device_count`、`is_available`、`synchronize`、`empty_cache` 和 graph 类（`CUDAGraph`、`MUSAGraph`），通过 `visible_tokens` / `pin_env` 读取和绑定可见性变量；离线编译 worker 会把所有目标平台的可见性变量清空。
+- **计时与随机种子。** `graph_timing` 只在设备 API 同时提供 `graph` 与 graph 类时使用 graph capture；否则保留原后端自适应的 `triton.testing.do_bench`（仍用 `timing_scope` 包装）。列表条目指定 `mode=cudagraph` 时使用的上游 `triton.testing.do_bench_cudagraph` 也会用 `timing_scope` 包装，使启动仍归属到结果行。`seed` 在设备 API 提供 `manual_seed_all` 时调用它。
+- **调度。** `run_batch`、`ab_run`、`parallel_warmup` 绑卡时把该厂商的所有可见性变量设成同一个 token；读取继承的分片 token 时取第一个已设置的变量。空闲探测在 NVIDIA 用 `nvidia-smi`，在 MetaX 用 `mx-smi`（`-i <gpu> --show-process/--show-memory`）；其他目标平台打印一次警告后继续。
+- **IR 产物。** 编译监听把 `metadata_group` 的 stage 顺序写入 `__constexprs.json` 旁注（Triton 的 cache group 文件和文件名推断作为回退）。主 IR 是 `ttir` 之后的第一个 stage；后端直接降到二进制时主 IR 就是 `ttir`，最终产物是最后一个 stage。`ir_dump` 写出 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>` 以及所有平台通用的 `ttir/`。`binary_id` 对 little-endian ELF64 镜像（cubin、hsaco 等）去掉调试段后取摘要，其他容器按整文件取摘要；`LAUNCH_META` 汇总各目标平台的启动器字段。
 - **门控。** `ir_gate` 从记录的 metadata 读取 target，调用后端的 `add_stages` 得到 stage 名称，按 stage 逐个比较摘要与最终二进制（`--stage binary`），或只比较主 IR（`--stage ir`）。`collect` 同时兼容当前的 `ir/` 与旧的 `ttgir/` 记录。
-- **shape。** shape 集除仓库限定外还支持厂商（`ascend:`）与仓库@厂商（`vllm@mthreads:`）限定；只有集合确实使用厂商限定时才探测当前厂商。
-- **范围与限制。** 上述路径在本仓库中只在 NVIDIA Hopper 上实际验证；其他后端完成了接口适配但未在此测过。FlagGems-vllm 在 Ascend 上的逐次调用 profiler 计时函数定义在上游 `benchmark/base.py` 内，无法按名字包装，只靠它计时的结果行在 `rows.tsv` 里为 `scope=row`。自带的 shape 集按 Hopper 的 shape 整理；其他后端的 shape 用厂商限定的条目补充。
+- **shape。** shape 集除仓库限定外还支持厂商（`metax:`）与仓库@厂商（`vllm@mthreads:`）限定；只有集合确实使用厂商限定时才探测当前厂商。
+- **范围与限制。** 五款目标平台为 NVIDIA Hopper、PPU ZW810E、MTT S5000、MetaX C550 与 HCU BW1000。上述路径已在本仓库中于 NVIDIA Hopper 与 MetaX C550 上验证；PPU ZW810E、MTT S5000 与 HCU BW1000 已在 `backends.py` 中接入，等待在对应机器上验证。自带的 shape 集由各目标平台共用；某平台不能用的 shape 用厂商限定的条目补充。
+
+## 算子列表
+
+`ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台和测试路径区分算子测试，条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`，可选 `mode=cudagraph`）。shape 集在各目标平台共用，只是测试选择不同。`--op-list NAME`（可重复）选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，MetaX C550 走 `metax-common` 加 `metax-spec`。
+
+- `hopper-common`：NVIDIA Hopper 的通用 benchmark 路径，即固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项和 MetaX 专用测试。
+- `metax-common`：MetaX 上可测的通用路径，即 `hopper-common` 去掉上游 FlagGems-vllm 为 MetaX 排除的 benchmark 文件（`_METAX_EXCLUDED_BENCHMARKS`）、FlagGems 的 MetaX `op_black_list.yaml` 算子，以及每个收集到的用例都带 MetaX skipif 的测试。只有部分用例被跳过的测试保留在列表中。
+- `metax-spec`：MetaX 专用测试（按厂商 gate 或命名），包括 FlagGems 的 `test_layernorm`、`test_metax_paged_index_put_benchmark`、`test_metax_linear_tuning_policy` 以及 FlagGems-vllm 的 MetaX fused-norm-rope / top-k / low-latency benchmark。在 MetaX 后端上通过 `--op-list auto` 与 `metax-common` 一起运行。
+
+环境前置条件通过接入修复而不是剔除算子：`run_pytest.py` 在调用方未设置时把 `FLAGGEMS_FNR_BASE_DATA` 指向源码里的 `benchmark/base_data/fused_norm_rope_h100.json`；列表条目可以要求上游 `--mode cudagraph`（`metax_linear_tuning_policy` 需要）；`LayernormBenchmark` 优先使用类名 shape 键而不是共享的 `layer_norm` op_name 键。`perf_try_low_latency_gemm_metax_vs_base` 仍依赖不属于上游源码的 optest 外部记录，文件不存在时会 skip。
 
 ## 为什么要 replay
 
@@ -94,7 +99,7 @@ kernel 源码、`tune_configs.yaml`、expand yaml 或 `USE_FLAGTUNE` 改变会�
 
 ### capture 前预热
 
-上游 `--mode kernel` 用 `triton.testing.do_bench` 计时。在后端设备 API 提供 graph capture 时，`python/graph_timing.py` 把它换成照 `triton.testing.do_bench_cudagraph` 实现的 graph 计时：一张 graph 里连续展开覆盖 100 ms 重复预算的调用，replay 10 次，取单次调用的中位数。测的是去掉 launch 开销的 kernel 时间。（上游自带的 `--mode cudagraph` 既不预热也不回退，所以不用。）没有 graph capture 的后端保留后端自适应的 `triton.testing.do_bench`，仍用 `timing_scope` 标记被测区间。
+上游 `--mode kernel` 用 `triton.testing.do_bench` 计时。在后端设备 API 提供 graph capture 时，`python/graph_timing.py` 把它换成照 `triton.testing.do_bench_cudagraph` 实现的 graph 计时：一张 graph 里连续展开覆盖 100 ms 重复预算的调用，replay 10 次，取单次调用的中位数。测的是去掉 launch 开销的 kernel 时间。（上游自带的 `--mode cudagraph` 既不预热也不回退，所以默认仍为 `kernel`；列表条目显式要求 `mode=cudagraph` 时使用它，启动由 `timing_scope` 标记。）没有 graph capture 的后端保留后端自适应的 `triton.testing.do_bench`，仍用 `timing_scope` 标记被测区间。
 
 `do_bench_cudagraph` 只预热 5 次，对首次调用要编译 autotune config、做 libtuner 选择或 JIT 初始化的算子远远不够。这些一次性开销漏进捕获的 graph 或第一个计时迭代时，latency 在不同运行之间抖动；M=1 的多 kernel 路径上，首轮可能只有稳态的三分之一左右。因此插件依次：
 
@@ -135,7 +140,7 @@ capture 耗时与 graph 里的调用次数成正比，而有些算子每次调�
 - **启动跟踪**：按 (kernel, shape) 统计启动次数，`Autotuner._bench` 内外分开计数。在 sweep 之外运行过至少一次的变体才算"用到"。
 - **行追踪**：上游为每个结果行创建一个 `BenchmarkMetrics`，几乎所有 benchmark 都是在测量该行之前创建。从这时起到下一个输入构造之前，在 sweep 之外、且在被计时函数内部的每次启动都归这一行；`timing_scope` 标记被计时函数，计时框架自己的启动（如 capture 开始时 torch 发出的 fill）不算在内。先测量、后建行的 benchmark 也能跟上：为这个输入在计时函数里启动、而当时还没有当前行的 kernel，归给接下来建的那一行。打印结果表时按打印顺序记下它的各行。`rows.tsv` 按 (op_name, dtype) 表与 `run.log` 里的行号，列出 shape 标签和该行运行过的 kernel 的 cache hash。没有任何 kernel 是在计时函数里启动的行（自带计时框架的 benchmark，或不加载 `python/graph_timing.py` 的运行）取它作为当前行期间的所有启动，没有的话取建行之前为它的输入所做的启动，标为 `scope=row`。其中可能包含只用于构造输入的 kernel，偏向于把一行判为有变化。最终没有任何 kernel 的行就是没有启动 kernel（小输入可能走不经过 Triton 的路径）；门控只有在该运行用到的每个变体都能在某一行里找到时才放行这样的行。
 - **二进制**：`rows.tsv` 还按 kernel 的顺序为每一行列出各 kernel 二进制的指纹（见[对照组与误报](#对照组与误报)）。cache hash 不能用于此：它覆盖编译器自身的源码，任意两个构建之间都不同。
-- **退出时落盘**：每个用到的变体，后端主 IR（`ttir` 之后的第一个 stage：GPU 后端为 ttgir，Ascend 为 ttadapter 等；后端直接降到二进制时为 `ttir` 自身）写到 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>`，ttir 和 Triton 的 metadata json 写到 `ttir/<cache hash>/`。sweep 落选者只记在 `ir/index.tsv` 里。在进程退出而不是 session 结束时落盘，会话因报错结束的运行也能留下 IR；进程被杀（段错误、abort、超时）则不会留下。`rows.tsv` 最先、单独写出，体积大得多的 IR 拷贝失败（`IR_DUMP_FAILED`）时不会连带丢掉行到 kernel 的映射；同一 run 目录里上一次尝试留下的 `ir/`、`ttir/`（以及旧的 `ttgir/`）会先删掉：批量运行在同一个目录里重试，第一次尝试的变体不属于这次运行。
+- **退出时落盘**：每个用到的变体，后端主 IR（`ttir` 之后的第一个 stage：目标后端为 ttgir；后端直接降到二进制时为 `ttir` 自身）写到 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>`，ttir 和 Triton 的 metadata json 写到 `ttir/<cache hash>/`。sweep 落选者只记在 `ir/index.tsv` 里。在进程退出而不是 session 结束时落盘，会话因报错结束的运行也能留下 IR；进程被杀（段错误、abort、超时）则不会留下。`rows.tsv` 最先、单独写出，体积大得多的 IR 拷贝失败（`IR_DUMP_FAILED`）时不会连带丢掉行到 kernel 的映射；同一 run 目录里上一次尝试留下的 `ir/`、`ttir/`（以及旧的 `ttgir/`）会先删掉：批量运行在同一个目录里重试，第一次尝试的变体不属于这次运行。
 
 文件名只保留能区分同一 (shape, kernel) 组内各变体的信息：组内取值不同的 constexpr，按词缩写（`BLOCK_SIZE_M` → `BSM`，图例见 `naming.md`），后接 `w{warps}s{stages}`。仍然重名时，依次用签名 dtype（`__fp16`）、参数特化（`__EMdiv16`）、hash 前缀区分。
 
@@ -190,9 +195,9 @@ A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器�
 
 上游在 `Benchmark.set_shapes()` 里读取 shape，回退顺序是 op_name 键 → MRO 类名键 → 基类 `DEFAULT_SHAPES`，但相当一部分 benchmark 绕开了这一步。`python/shape_override.py` 补上三处缺口，每处都复用该类自己的输入构造，只换 shape 来源，被测 kernel 不变；yaml 里没有条目的算子保持上游 shape。
 
-一份 shape 集同时服务两个仓库和各个厂商，而同一个名字在各处不一定是同一个东西：`fused_recurrent_gated_delta_rule` 在两个仓库里都是 op_name，在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，哪一方拿到另一方的条目都会解包失败；有些 benchmark 还需要厂商相关的 shape。因此键可以加限定：`vllm:<名字>` 限定仓库，`ascend:<名字>` 限定厂商，`vllm@mthreads:<名字>` 限定该仓库在该厂商上；优先级为普通 < 仓库 < 厂商 < 仓库@厂商。上游自己读取文件，不认识限定键，所以 `python/run_pytest.py` 把 shape 集按被测仓库和探测到的厂商解析（`python/shape_set.py`；只有集合确实使用厂商限定时才探测厂商）后交给上游，并存档为本次运行的 `shapes.yaml`。`python/gen_inventory.py --refresh-shapes` 首次并入某个 core_shapes 键时，如果另一个仓库也用这个名字却没有定义这个键，或者定义了不同的 shape，就给它加限定；集合里已有的键保持原来的形式。
+一份 shape 集同时服务两个仓库和各个目标平台，而同一个名字在各处不一定是同一个东西：`fused_recurrent_gated_delta_rule` 在两个仓库里都是 op_name，在 FlagGems 里取序列长度，在 FlagGems-vllm 里取 case 名，哪一方拿到另一方的条目都会解包失败；有些 benchmark 还需要厂商相关的 shape。因此键可以加限定：`vllm:<名字>` 限定仓库，`metax:<名字>` 限定平台，`vllm@mthreads:<名字>` 限定该仓库在该平台上；优先级为普通 < 仓库 < 厂商 < 仓库@厂商。上游自己读取文件，不认识限定键，所以 `python/run_pytest.py` 把 shape 集按被测仓库和探测到的厂商解析（`python/shape_set.py`；只有集合确实使用厂商限定时才探测厂商）后交给上游，并存档为本次运行的 `shapes.yaml`。`python/gen_inventory.py --refresh-shapes` 首次并入某个 core_shapes 键时，如果另一个仓库也用这个名字却没有定义这个键，或者定义了不同的 shape，就给它加限定；集合里已有的键保持原来的形式。
 
-1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同。随后会重新应用上游的反向 shape 上限（`MAX_BACKWARD_ELEMENTS`）。
+1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同。随后会重新应用上游的反向 shape 上限（`MAX_BACKWARD_ELEMENTS`）。FlagGems 的 MetaX 测试 `LayernormBenchmark` 的 op_name 同样是 `layer_norm`，但它从类名键读取 `(input_shape, normalized_shape, eps)` 三元组，因此该类比共享的 op_name 键优先（`_CLASS_ENTRY_FIRST`）。
 2. **`get_input_iter` 里写死了列表、完全不读 `self.shapes`**（conv padding、pool、nll、scaled_softmax 等族）：按 yaml 的每个 shape，经该类标准的 `input_fn(shape, dtype, device)` 生成输入。没有这种 `input_fn` 的类保持不变。
 3. **特殊的输入构造**，按类名注册：`UpsampleBicubic2dAaBackwardBenchmark` 和 `FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark` 用配置表或 `TestParam` 对象构造输入；`CutlassScaledMMPerfKit` 从一个 (M, N, K) 列表中抽样 case，替换的是这个列表，量化模式的组合保持上游定义。这些依赖上游内部实现，不匹配时表现为 benchmark 失败，而不是悄悄换了输入。
 
@@ -216,13 +221,13 @@ shape 多时 sweep 占主导：一个包含几十个 shape 的 marlin MoE 条目
 
 `python/parallel_warmup.py` 在 record/replay 插件配置之前运行。它把 shape 集里每个条目的 shape 轮转分片（shape 列表通常有序，按连续块切会让一个分片拿到所有大 shape），每个分片起一个 pytest 子进程并绑定一张设备，把各分片的记录合并进本次运行的 `autotune_records/<op>.json`，再把本次运行切换为 replay 这些 config。之所以每个条目都分，是因为 benchmark 读的条目以它的 op_name 为键（不一定等于测试名），也可能是类名键；都按同样方式分，无论它读哪个，各分片合起来都能覆盖。shape 数少于分片数的条目会在多出的分片里重复，而不是缺席：缺席时上游会回退到没人指定的 shape。随后的测量走普通的单设备路径。用子进程而不用 pytest-xdist，是因为 import FlagGems 会创建加速器 context，fork 出的 worker 无法沿用。
 
-测量本身从不并行：多个进程压满同一台机器的多张设备时，会通过功耗墙和散热互相影响，单设备 latency 取决于邻居。sweep 中同样的影响可能改变哪个 config 胜出。同一个键在不同分片选出不同 winner 即为一次冲突，保留先出现的值，日志报告冲突数。冲突数就是这次加速的可信度：为 0 没问题，多了就要在下结论前去掉该变量重跑。分片绑卡遵守后端继承来的可见性环境变量（NVIDIA 为 `CUDA_VISIBLE_DEVICES`，Ascend 为 `ASCEND_RT_VISIBLE_DEVICES` 等）；如果没有分片返回 config，本次运行回退为串行调优，并保留分片日志。
+测量本身从不并行：多个进程压满同一台机器的多张设备时，会通过功耗墙和散热互相影响，单设备 latency 取决于邻居。sweep 中同样的影响可能改变哪个 config 胜出。同一个键在不同分片选出不同 winner 即为一次冲突，保留先出现的值，日志报告冲突数。冲突数就是这次加速的可信度：为 0 没问题，多了就要在下结论前去掉该变量重跑。分片绑卡遵守上表各平台继承来的可见性环境变量；如果没有分片返回 config，本次运行回退为串行调优，并保留分片日志。
 
 ## 对上游的依赖
 
 - 上游 benchmark 体系：`benchmark/base.py` 的 `Benchmark` 类（`set_shapes`、`init_user_config`、`get_input_iter`，主仓另有 Case API），conftest 的 `--shape_file`、`--level`、`--mode`、`--dtypes` 选项，`consts.BenchmarkResult`（打印它即输出一张结果表）和 `consts.BenchmarkMetrics`（每个结果行一个）。行追踪既能跟上测量之前创建的行（基类的做法），也能跟上测量之后创建的行；shape 标签依赖输入迭代器遍历 `self.shapes`。两个仓库各带一份，插件使用正在运行的那个 `benchmark` 包。
 - LibTuner 位于 `<包>.utils.libentry`；`python/autotune_record.py` 给实际被 import 的包（`flag_gems` 或 `flaggems_vllm`）打补丁。
 - Triton 提供 `knobs.compilation.listener`、`kernel_load_end_hook` 和 `launch_enter_hook`（FlagTree 的 Triton 3.6 满足）。编译后的 metadata 带有 `target {backend, arch, warp_size}`，后端的 `add_stages` 定义其流水线；cache group 文件与 `metadata_group` 提供 IR 落盘所记录的 stage 顺序。
-- FlagGems / FlagGems-vllm 的厂商探测与 `torch_device_fn` 是 `python/backends.py` 的依据；NVIDIA 之外，插件依赖 torch 设备 API 的 graph 类、event 和可见性环境变量。
+- FlagGems / FlagGems-vllm 的厂商探测与 `torch_device_fn` 是 `python/backends.py` 的依据；除 NVIDIA 外的目标平台上，插件依赖 torch 设备 API 的 graph 类、event 和可见性环境变量。
 - FlagGems-vllm 的根 `conftest.py` 会强制 fd capture 并把 `showcapture` 设为 `no`，这会让结果表进不了 `run.log`；`python/run_pytest.py` 关闭 pytest 的 capture 插件（`-p no:capture`）来替代 `-s`。
 - 插件通过 monkeypatch 挂钩上游内部结构。上游大版本更新后行为异常时，先检查各插件启动时是否仍打印注册信息。

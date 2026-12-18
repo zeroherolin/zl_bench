@@ -348,22 +348,21 @@ def test_a_row_that_launched_nothing_says_so(tmp_path, monkeypatch):
 
 
 def test_variant_layout_reads_the_backend_stage_order(tmp_path):
-    variant = tmp_path / "H_ASCEND"
+    variant = tmp_path / "H_PPU"
     variant.mkdir()
     (variant / "kernel.ttir").write_text("module {}")
-    (variant / "kernel.ttadapter").write_text("module { ttadapter }")
-    (variant / "kernel.mlirbc").write_bytes(b"bc")
-    (variant / "kernel.bcmlir").write_text("module { bcmlir }")
-    (variant / "kernel.npubin").write_bytes(b"\x7fELF-binary")
+    (variant / "kernel.ttgir").write_text("module { ttgir }")
+    (variant / "kernel.llir").write_text("module { llir }")
+    (variant / "kernel.hgbin").write_bytes(b"\x7fELF-binary")
     (variant / "kernel.json").write_text('{"shared": 1, "num_warps": 4}')
     (variant / "__constexprs.json").write_text(json.dumps({
-        "stages": ["ttir", "ttadapter", "mlirbc", "bcmlir", "npubin"]}))
+        "stages": ["ttir", "ttgir", "llir", "hgbin"]}))
     side = dump._load_json(variant / "__constexprs.json")
     stages, main, binary, files = dump._variant_layout(variant, "kernel", side)
-    assert stages == ["ttir", "ttadapter", "mlirbc", "bcmlir", "npubin"]
-    assert main == "ttadapter" and binary == "npubin"
-    assert files[main].name == "kernel.ttadapter"
-    assert dump._fingerprint(tmp_path, "H_ASCEND") == binary_id.fingerprint(
+    assert stages == ["ttir", "ttgir", "llir", "hgbin"]
+    assert main == "ttgir" and binary == "hgbin"
+    assert files[main].name == "kernel.ttgir"
+    assert dump._fingerprint(tmp_path, "H_PPU") == binary_id.fingerprint(
         "kernel", b"\x7fELF-binary", {"shared": 1, "num_warps": 4})
 
 
@@ -382,22 +381,22 @@ def test_variant_layout_falls_back_when_no_stage_list_is_recorded(tmp_path):
 
 def test_dump_ir_writes_the_backend_main_ir_and_ttir(tmp_path, monkeypatch):
     cache = tmp_path / "cache"
-    variant = cache / "H_ASCEND"
+    variant = cache / "H_PPU"
     variant.mkdir(parents=True)
     (variant / "kernel.ttir").write_text("module {}")
-    (variant / "kernel.ttadapter").write_text("module { ttadapter }")
-    (variant / "kernel.npubin").write_bytes(b"\x7fELF-npubin")
+    (variant / "kernel.ttgir").write_text("module { ttgir }")
+    (variant / "kernel.hgbin").write_bytes(b"\x7fELF-hgbin")
     (variant / "kernel.json").write_text(
-        '{"shared": 1, "num_warps": 4, "num_stages": 2, "hash": "H_ASCEND"}')
+        '{"shared": 1, "num_warps": 4, "num_stages": 2, "hash": "H_PPU"}')
     (variant / "__constexprs.json").write_text(json.dumps({
-        "stages": ["ttir", "ttadapter", "npubin"], "constexprs": {"BLOCK_M": 128},
+        "stages": ["ttir", "ttgir", "hgbin"], "constexprs": {"BLOCK_M": 128},
         "attrs": {}, "signature": {}}))
-    monkeypatch.setattr(dump, "_launches", {"H_ASCEND": {"4x4": [1, 0]}})
+    monkeypatch.setattr(dump, "_launches", {"H_PPU": {"4x4": [1, 0]}})
     run_dir = tmp_path / "run"
     dump._dump_ir(str(cache), str(run_dir))
     files = list((run_dir / "ir" / "4x4" / "kernel").iterdir())
-    assert [p.name for p in files] == ["w4s2.ttadapter"]
+    assert [p.name for p in files] == ["w4s2.ttgir"]
     index = (run_dir / "ir" / "index.tsv").read_text()
-    assert "w4s2.ttadapter" in index and "H_ASCEND" in index
-    assert (run_dir / "ttir" / "H_ASCEND" / "kernel.ttir").is_file()
-    assert (run_dir / "ttir" / "H_ASCEND" / "kernel.json").is_file()
+    assert "w4s2.ttgir" in index and "H_PPU" in index
+    assert (run_dir / "ttir" / "H_PPU" / "kernel.ttir").is_file()
+    assert (run_dir / "ttir" / "H_PPU" / "kernel.json").is_file()

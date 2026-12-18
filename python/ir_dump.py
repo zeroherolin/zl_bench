@@ -1,6 +1,6 @@
 """pytest plugin: at session end, dump the IR of every kernel variant the
-measurement actually used — the backend's main IR (ttgir on GPU backends,
-ttadapter on Ascend, ...) grouped by benchmark shape for reading and diffing,
+measurement actually used — the backend's main IR (ttgir on the five target
+backends, ...) grouped by benchmark shape for reading and diffing,
 ttir + compile metadata keyed by cache hash for offline recompilation
 (ir_gate.py) — and which kernels each result row ran (rows.tsv).
 
@@ -40,7 +40,7 @@ Triton cache dir:
    once per shape that used it, and
        ttir/<cache hash>/<kernel>.ttir + <kernel>.json (Triton's metadata)
    once per variant. The main IR is the first stage after ttir in the
-   backend's pipeline (ttgir for GPU backends, ttadapter for Ascend; ttir when
+   backend's pipeline (ttgir on the five target backends; ttir when
    the backend lowers straight to its binary). Only constexprs that VARY within
    a (shape, kernel) group are named, abbreviated per-word (BLOCK_SIZE_M ->
    BSM; legend in ir/naming.md). Same-name collisions are disambiguated by
@@ -579,11 +579,8 @@ def _dump_ir_guarded(cache_dir: str, run_dir: str) -> None:
 _AUX_EXTS = {"json", "source"}
 # Artifacts that are final executables rather than readable IR, for caches
 # recorded without the sidecar/group stage list (hand-made or old caches).
-_BINARY_HINTS = ("cubin", "hsaco", "mubin", "mcfatbin", "hgbin", "npubin",
-                 "fatbin", "elf", "stcu", "dfcafb", "so", "xpubin", "rpuelf")
-_IR_PREFERENCE = ("ttgir", "mlir", "ttadapter", "gcuir", "ttsharedir", "linalgdir",
-                  "coreir", "ttxir", "txir", "thvtileir", "thvpeir", "tttir", "memref",
-                  "ttir", "llir")
+_BINARY_HINTS = ("cubin", "hsaco", "mubin", "mcfatbin", "hgbin")
+_IR_PREFERENCE = ("ttgir", "mlir", "llir", "ttir")
 
 
 def _load_json(path):
@@ -744,7 +741,7 @@ def _dump_ir(cache_dir: str, run_dir: str) -> None:
     lines = ["# IR naming legend", "",
              "Layout: `<shape>/<kernel>/<varying constexprs>_w{warps}s{stages}[__spec|__hash8].<ir ext>`",
              "Shape dirs mirror the benchmark shape yaml. The extension is the backend's",
-             "main IR stage (ttgir on GPU backends, ttadapter on Ascend, ...). Only constexprs",
+             "main IR stage (ttgir on the target backends, ...). Only constexprs",
              "that vary within a (shape, kernel) group appear; `index.tsv` has the full map.",
              "Values: `T`/`F` = true/false, `-` = none/null."]
     for kernel in sorted(legends):

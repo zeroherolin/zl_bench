@@ -91,13 +91,13 @@ def test_compare_finds_the_first_differing_stage():
 
 
 def test_compare_works_for_any_backend_stage_names():
-    stages = ("ttadapter", "mlirbc", "bcmlir", "npubin")
+    stages = ("ttgir", "mlir", "llir", "mcfatbin")
     base = _digest(stages=stages)
     assert ir_gate.compare(base, _digest(stages=stages), "binary") == ("0", "-", "same")
     assert ir_gate.compare(base, _digest(stages=stages, binary="c2"), "binary") == (
-        "1", "npubin", "same")
+        "1", "mcfatbin", "same")
     assert ir_gate.compare(base, _digest(stages=stages, ir="t2"), "ir") == (
-        "1", "ttadapter", "order")
+        "1", "ttgir", "order")
 
 
 def _row(kernels, row="0"):
@@ -190,15 +190,15 @@ def test_compile_one_follows_the_backend_stage_pipeline(tmp_path, monkeypatch):
             return Options(**values)
 
         def add_stages(self, stages, options, language):
-            if self.target == "simt":
+            if self.target == "direct":
                 stages["ttir"] = lambda m, md: m
-                stages["npubin"] = lambda m, md: b"simt-binary"
+                stages["mcfatbin"] = lambda m, md: b"direct-binary"
                 return
             stages["ttir"] = lambda m, md: m
-            stages["ttadapter"] = lambda m, md: f"module {{ ttadapter w{md['num_warps']} }}"
-            stages["mlirbc"] = lambda m, md: b"bc"
-            stages["bcmlir"] = lambda m, md: "module { bcmlir }"
-            stages["npubin"] = lambda m, md: b"npubin"
+            stages["ttgir"] = lambda m, md: f"module {{ ttgir w{md['num_warps']} }}"
+            stages["llir"] = lambda m, md: "module { llir }"
+            stages["amdgcn"] = lambda m, md: "module { amdgcn }"
+            stages["hsaco"] = lambda m, md: b"hsaco"
 
         def get_codegen_implementation(self, options):
             return {}
@@ -259,28 +259,28 @@ def test_compile_one_follows_the_backend_stage_pipeline(tmp_path, monkeypatch):
             "num_warps": 4, "num_stages": 2, "hash": target_backend}))
         return ttir
 
-    ttir = record("npu", "Ascend910B")
-    dest = tmp_path / "out" / "npu"
+    ttir = record("hip", "gfx936")
+    dest = tmp_path / "out" / "hip"
     assert ir_gate._compile_one(str(ttir), str(dest), "binary") is None
-    digest = json.loads((tmp_path / "out" / "npu.digest.json").read_text())
-    assert digest["stages"] == ["ttadapter", "mlirbc", "bcmlir", "npubin"]
-    assert digest["main_ir"] == "ttadapter" and digest["binary"] == ir_gate._digest(b"npubin")
-    assert (tmp_path / "out" / "npu.ttadapter").read_text() == "module { ttadapter w4 }"
+    digest = json.loads((tmp_path / "out" / "hip.digest.json").read_text())
+    assert digest["stages"] == ["ttgir", "llir", "amdgcn", "hsaco"]
+    assert digest["main_ir"] == "ttgir" and digest["binary"] == ir_gate._digest(b"hsaco")
+    assert (tmp_path / "out" / "hip.ttgir").read_text() == "module { ttgir w4 }"
 
-    dest_ir = tmp_path / "out" / "npu_ir"
+    dest_ir = tmp_path / "out" / "hip_ir"
     assert ir_gate._compile_one(str(ttir), str(dest_ir), "ir") is None
-    digest_ir = json.loads((tmp_path / "out" / "npu_ir.digest.json").read_text())
-    assert digest_ir["stages"] == ["ttadapter"] and "binary" not in digest_ir
-    assert digest_ir["main_ir"] == "ttadapter"
+    digest_ir = json.loads((tmp_path / "out" / "hip_ir.digest.json").read_text())
+    assert digest_ir["stages"] == ["ttgir"] and "binary" not in digest_ir
+    assert digest_ir["main_ir"] == "ttgir"
 
     # A backend that lowers straight to its binary has only ttir as readable IR.
-    simt = record("simt", "x")
-    dest_simt = tmp_path / "out" / "simt_ir"
-    assert ir_gate._compile_one(str(simt), str(dest_simt), "ir") is None
-    digest_simt = json.loads((tmp_path / "out" / "simt_ir.digest.json").read_text())
-    assert digest_simt["stages"] == [] and digest_simt["main_ir"] == "ttir"
-    assert (tmp_path / "out" / "simt_ir.ttir").is_file()
-    assert ir_gate._compile_one(str(simt), str(tmp_path / "out" / "simt_bin"), "binary") is None
-    digest_simt_bin = json.loads((tmp_path / "out" / "simt_bin.digest.json").read_text())
-    assert digest_simt_bin["stages"] == ["npubin"] and digest_simt_bin["main_ir"] == "ttir"
-    assert digest_simt_bin["binary"] == ir_gate._digest(b"simt-binary")
+    direct = record("direct", "x")
+    dest_direct = tmp_path / "out" / "direct_ir"
+    assert ir_gate._compile_one(str(direct), str(dest_direct), "ir") is None
+    digest_direct = json.loads((tmp_path / "out" / "direct_ir.digest.json").read_text())
+    assert digest_direct["stages"] == [] and digest_direct["main_ir"] == "ttir"
+    assert (tmp_path / "out" / "direct_ir.ttir").is_file()
+    assert ir_gate._compile_one(str(direct), str(tmp_path / "out" / "direct_bin"), "binary") is None
+    digest_direct_bin = json.loads((tmp_path / "out" / "direct_bin.digest.json").read_text())
+    assert digest_direct_bin["stages"] == ["mcfatbin"] and digest_direct_bin["main_ir"] == "ttir"
+    assert digest_direct_bin["binary"] == ir_gate._digest(b"direct-binary")
