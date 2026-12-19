@@ -67,10 +67,17 @@ INVENTORY_FIELDS = ["repo", "op", "op_file", "file", "marked_skip", "collected",
 # op (they PASS with zero result rows and would only skew the batch counts).
 HARNESS_TEST_FILES = {"test_benchmark_case_api.py"}
 
-# Index of the shape kept by --one-shape for keys taken from core_shapes (the
-# 3rd, or the last if fewer): matches how the curated single shapes were picked,
-# and is the middle of upstream's 5 default shapes ([4096, 4096] for Benchmark).
-ONE_SHAPE_INDEX = 2
+# Some benchmarks define shape grids that their own input iterator filters or
+# caps (or that must satisfy several tests sharing one op_name). The collector
+# keeps every shape in the multi set; single-shape selection pins one
+# representative shape from that repo-defined list when the generic cost pick
+# would select a shape those tests skip.
+SINGLE_SHAPE_PINS = {
+    "compute_linear_combination": [(64, 64, 64)],
+    "compute_linear_combination_out": [(64, 64, 64)],
+    "one_hot": [(64, 64)],
+    "squeeze": [(1, 7, 1, 32, 1)],
+}
 
 
 def parse_args() -> argparse.Namespace:
@@ -455,6 +462,12 @@ def refresh_shapes(path: Path, valid_op_names: Set[str], repos: List[Tuple[str, 
             item["shape_desc"] = desc
         if one_shape:
             picked = sc.pick_single_shape(item["shapes"])
+            pin = SINGLE_SHAPE_PINS.get(name)
+            if pin is not None:
+                pin_list = [list(s) if isinstance(s, (list, tuple)) else s for s in pin]
+                have = {sc._shape_key(s) for s in item["shapes"]}
+                if any(sc._shape_key(s) in have for s in pin_list):
+                    picked = pin_list[0]
             if picked is None:
                 continue
             item["shapes"] = [picked]

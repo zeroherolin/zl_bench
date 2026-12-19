@@ -201,3 +201,15 @@ def test_graph_bench_uses_the_generic_device_api(monkeypatch):
     monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
     # estimate = 1.0 / 5 ms, rep 100 ms -> 500 calls in one graph, 1 replay
     assert gt._graph_bench(lambda: None, 100, None, None, "median") == 1.0 / 500
+
+
+def test_unusable_capture_ops_use_plain_do_bench(monkeypatch, capsys):
+    import types
+
+    api = types.SimpleNamespace(synchronize=lambda: None)
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
+    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "cudnn_ctc_loss")
+    monkeypatch.setattr(gt, "_ORIGINAL_DO_BENCH", lambda fn, **kw: 0.25)
+    assert gt._patched_do_bench(lambda: None, warmup=0, rep=100) == 0.25
+    out = capsys.readouterr().out
+    assert "BENCHMARK_DIRECT_NO_GRAPH op=cudnn_ctc_loss phase=unsupported" in out

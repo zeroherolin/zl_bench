@@ -41,7 +41,7 @@ zl_bench patches upstream internals and is tied to the versions it was checked a
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2) and MetaX C550 (MACA 3.7.0.38, PyTorch 2.8.0+metax3.7.0.7, Python 3.12, vLLM 0.20.0). After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
+Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2) and MetaX C550 (MACA 3.7.0.38, PyTorch 2.8.0+metax3.7.0.7, Python 3.12, vLLM 0.20.0). The NVIDIA full single-shape screen ran on this environment; ops requiring native APIs absent from vLLM 0.20.2 stay in `ops/dismiss.txt` (`vendor=nvidia`) until vLLM is upgraded. After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
 
 ## Requirements & installation
 
@@ -168,7 +168,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - With `--dtypes`, unsupported dtypes rerun without the filter; other failures without a SUCCESS row get one final unfiltered run.
 - `ops_status.csv` notes count `no_graph_rows`, `replay_fallback`, `graph_oom_retry` and flag `shape_keys_unused` / `ir_dump_failed`.
 - On NVIDIA and MetaX, an op waits until its GPU is idle (`--busy-gpu wait`); the other target platforms warn once and proceed. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
-- Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops.
+- Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops with `--all` on NVIDIA (`hopper-common` list: 2141; MetaX `auto`: 2060).
 
 ### Parallel autotune sweep
 
@@ -180,7 +180,7 @@ The sweep runs on N visible devices and the measurement remains serial on one de
 
 ## Configuration
 
-`python/run_pytest.py` reads environment variables; `python/run_batch.py` sets them per op. Upstream level/mode are fixed to `--level core --mode kernel`.
+`python/run_pytest.py` reads environment variables; `python/run_batch.py` sets them per op. Upstream level is fixed to `--level core`. Mode defaults to upstream's kernel default (`--mode` is not passed, so a benchmark that cannot use a graph can choose operator itself, as `triton_ihc_pre` does); `BENCH_MODE=cudagraph` or a list entry (`mode=cudagraph`) passes `--mode cudagraph` explicitly.
 
 | Variable | Default | Description |
 |---|---|---|
@@ -191,7 +191,7 @@ The sweep runs on N visible devices and the measurement remains serial on one de
 | `DTYPES` | empty (upstream sweep) | space-separated dtype whitelist |
 | `REPLAY_FROM` | empty (record mode) | run dir whose autotune choices to replay |
 | `USE_FLAGTUNE` | `0` | `1` for the FlagTune expanded space; same on both A/B sides |
-| `BENCH_MODE` | `kernel` | upstream `--mode`: `kernel` or `cudagraph`; a list entry may override it |
+| `BENCH_MODE` | `kernel` | upstream mode: `kernel` (upstream default) or `cudagraph` (passed explicitly); a list entry may override it |
 | `PARALLEL_WARMUP_GPUS` | empty (serial) | sweep shards across N ≥ 2 visible devices |
 | `GRAPH_MAX_CALLS` | `1000` | max calls per captured graph; `0` = no cap |
 | `OUT_DIR` | `runs/<op>_<timestamp>` | output directory |
@@ -203,7 +203,7 @@ The sweep runs on N visible devices and the measurement remains serial on one de
 
 ### Shape sets
 
-`shape/all_ops_single.yaml` (one representative, bounded-cost shape per key; default of `run_batch.py`) and `shape/all_ops_multi.yaml` (every shape the Gems repos define; default of `run_pytest.py`) map op_names, Benchmark class names and extra shape keys to shapes. Both sets are shared by the two repos and all target platforms.
+`shape/all_ops_single.yaml` (one representative, bounded-cost shape per key; default of `run_batch.py`) and `shape/all_ops_multi.yaml` (all shapes the Gems repos define that can be collected statically; default of `run_pytest.py`) map op_names, Benchmark class names and extra shape keys to shapes. Both sets are shared by the two repos and all target platforms.
 
 ```yaml
 softmax:
@@ -212,10 +212,10 @@ softmax:
   - [64, 512, 512]
 ```
 
-- Sources are collected statically from FlagGems and FlagGems-vllm: `core_shapes.yaml`, `model(s)_shapes/*.yaml`, class/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` shape tables, `TestParam`/dataclass grids, baseline workload grids and `bench.shapes = ...` assignments in tests. Shapes not found in the repos are not added.
-- Single-shape selection estimates work as the product of tensor dimensions (nested shapes sum tensors) and keeps the largest shape within `2**24` elements, or the smallest if every shape is larger.
+- Sources are collected statically from FlagGems and FlagGems-vllm: `core_shapes.yaml`, `model(s)_shapes/*.yaml`, class/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` shape tables, `TestParam`/dataclass grids, baseline workload grids and `bench.shapes = ...` assignments in tests (including local variables passed to constructors). Shapes not found in the repos are not added; a class whose custom shape source cannot be resolved is left to its own benchmark rather than filled with inherited defaults. Per-case benchmarks (for example `MambaMixer2Benchmark`) retain their per-instance shape selection.
+- Single-shape selection estimates work as the product of tensor dimensions (nested shapes sum tensors) and keeps the largest shape within `2**24` elements, or the smallest if every shape is larger. `SINGLE_SHAPE_PINS` in `gen_inventory.py` names a repo-defined shape for keys whose generic winner is filtered out by the test or cannot be unpacked.
 - Keys may be scoped: `vllm:<name>`, `metax:<name>`, or `vllm@mthreads:<name>` (precedence plain < repo < vendor < repo@vendor). A key defined identically by both repos stays plain; a key whose shape list differs is repo-scoped (`vllm:<name>`). `run_pytest.py` resolves scopes into the run's archived `shapes.yaml`.
-- Two classes sharing an op_name with incompatible shape schemas keep their own class-name entries; the override plugin takes the class key when its shape schema is disjoint from the op_name entry, and the op_name entry otherwise.
+- Two classes sharing an op_name with incompatible shape schemas keep their own class-name entries; the override plugin takes the class key when its shape schema is disjoint from the op_name entry, and otherwise filters the op_name entry to shapes matching the benchmark's own schema. Benchmarks whose `set_shapes()` is a no-op are only given shapes matching the schema their test assigned; otherwise they keep those shapes.
 - Logs report the shape source and print `SHAPE_KEYS_UNUSED` on a mismatch; `gen_inventory.py --check-shapes` validates sets offline. Details: [shape override](docs/design.md#shape-override).
 
 Plugins are loaded by `python/run_pytest.py` as a `PLUGINS` list; each plugin and when to disable it is documented in [docs/design.md](docs/design.md#plugins).

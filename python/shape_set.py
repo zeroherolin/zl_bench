@@ -3,14 +3,14 @@
 
 A shape set is one yaml for both upstream repos and every target platform, keyed
 by op_name or Benchmark class name. The repos share most names, and now and then
-one name with two meanings: fused_recurrent_gated_delta_rule takes a sequence
-length in FlagGems and a case name in FlagGems-vllm, so whichever benchmark is
-handed the other repo's entry fails to unpack it. Some shapes are vendor-specific
-as well (several benchmarks carry per-vendor shapes). A key can therefore carry a
-scope before `:`:
+one name with two meanings (for example a benchmark class whose shapes differ
+between FlagGems and FlagGems-vllm), so whichever benchmark is handed the other
+repo's entry may fail to unpack it. Some shapes are vendor-specific as well
+(several benchmarks carry per-vendor shapes). A key can therefore carry a scope
+before `:`:
 
     softmax:                                  # every repo and vendor
-    vllm:fused_recurrent_gated_delta_rule:    # FlagGems-vllm only
+    vllm:cosh:                                # FlagGems-vllm only
     metax:flash_mla_sparse_fwd:               # MetaX C550 only
     vllm@mthreads:flash_mla_sparse_fwd_w8a8:  # FlagGems-vllm on MTT S5000 only
 

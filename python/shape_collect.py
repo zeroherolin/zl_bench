@@ -25,6 +25,7 @@ from __future__ import annotations
 import ast
 import itertools
 import json
+import pathlib
 import math
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -44,7 +45,10 @@ MAX_DEPTH = 24
 
 def _shape_key(shape) -> str:
     """Hashable, order-preserving and type-aware (True != 1) key of a shape."""
-    return json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    try:
+        return json.dumps(shape, sort_keys=True, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return repr(shape)
 
 
 def _valid_elem(x) -> bool:
@@ -54,12 +58,18 @@ def _valid_elem(x) -> bool:
         return True
     if isinstance(x, (list, tuple)):
         return all(_valid_elem(e) for e in x)
+    if isinstance(x, dict):
+        return all(
+            isinstance(k, (bool, int, float, str)) and _valid_elem(v)
+            for k, v in x.items())
     return False
 
 
 def _freeze_elem(x):
     if isinstance(x, (list, tuple)):
         return [_freeze_elem(e) for e in x]
+    if isinstance(x, dict):
+        return {k: _freeze_elem(v) for k, v in x.items()}
     if isinstance(x, (bool, int, float, str)) or x is None:
         return x
     raise ValueError("not a shape element")
@@ -193,7 +203,7 @@ class Module:
         self.label = label
         self.repo = repo
         self.tree = tree
-        self.attrs: Dict[str, object] = {}
+        self.attrs: Dict[str, object] = {"__file__": str(path)}
         self.classes: Dict[str, "ClassVal"] = {}
         self.functions: Dict[str, "FuncVal"] = {}
         self.package_dir: Optional[Path] = None
@@ -206,6 +216,7 @@ class FuncVal:
         self.module = module
         self.owner = owner
         self.decorators = tuple(decorators)
+        self.closure: Optional[Dict[str, object]] = None
 
 
 class ClassVal:
@@ -261,6 +272,101 @@ class AbortEx(Exception):
 
 class _BuiltinList:
     pass
+
+
+class FileObj:
+    def __init__(self, path, mode="r"):
+        self.path = Path(path) if path is not UNK else None
+        self.mode = mode
+        self.closed = False
+
+    def read(self):
+        if self.path is None or not self.path.is_file():
+            return UNK
+        try:
+            return self.path.read_text(errors="replace")
+        except Exception:
+            return UNK
+
+    def readlines(self):
+        text = self.read()
+        return text.splitlines() if isinstance(text, str) else UNK
+
+    def close(self):
+        self.closed = True
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.closed = True
+        return False
+
+
+class _YamlProxy:
+    @staticmethod
+    def _load(source):
+        import yaml as _y
+        if isinstance(source, FileObj):
+            source = source.read()
+        if not isinstance(source, str):
+            return UNK
+        try:
+            return _y.load(source, Loader=getattr(_y, "CSafeLoader", _y.SafeLoader))
+        except Exception:
+            return UNK
+
+    safe_load = staticmethod(_load)
+    load = staticmethod(_load)
+
+
+class _OsPath:
+    @staticmethod
+    def join(*parts):
+        try:
+            return str(pathlib.PurePosixPath(*(str(p) for p in parts if isinstance(p, str))))
+        except Exception:
+            return UNK
+
+    @staticmethod
+    def dirname(path):
+        return str(pathlib.PurePosixPath(str(path)).parent) if isinstance(path, str) else UNK
+
+    @staticmethod
+    def basename(path):
+        return pathlib.PurePosixPath(str(path)).name if isinstance(path, str) else UNK
+
+    @staticmethod
+    def abspath(path):
+        return str(path) if isinstance(path, str) else UNK
+
+    @staticmethod
+    def exists(path):
+        return pathlib.Path(str(path)).exists() if isinstance(path, str) else UNK
+
+    @staticmethod
+    def isfile(path):
+        return pathlib.Path(str(path)).is_file() if isinstance(path, str) else UNK
+
+
+class _OsProxy:
+    path = _OsPath
+
+    @staticmethod
+    def getenv(name, default=None):
+        return default if default is not None else UNK
+
+    @staticmethod
+    def environ_get(name, default=None):
+        return default if default is not None else UNK
+
+    @staticmethod
+    def environ():
+        return {}
+
+
+_YAML_PROXY = _YamlProxy
+_OS_PROXY = _OsProxy
 
 
 class RepoIndex:
@@ -425,7 +531,10 @@ class Interp:
     def __init__(self, depth: int = 0, collector: Optional[Collector] = None,
                  names: tuple = (), created: Optional[list] = None,
                  created_classes: Optional[list] = None,
-                 record_attrs: bool = False, stub_super_set_shapes: bool = False):
+                 record_attrs: bool = False, stub_super_set_shapes: bool = False,
+                 record_self_shapes: bool = False,
+                 self_shapes_baseline: Optional[List[list]] = None,
+                 collect_local_shapes: bool = True):
         self.depth = depth
         self.collector = collector
         self.loops = 0
@@ -434,6 +543,9 @@ class Interp:
         self.created_classes = created_classes
         self.record_attrs = record_attrs
         self.stub_super_set_shapes = stub_super_set_shapes
+        self.record_self_shapes = record_self_shapes
+        self.self_shapes_baseline = self_shapes_baseline
+        self.collect_local_shapes = collect_local_shapes
 
     def _rec_attr(self, name: str, value):
         if (self.record_attrs and self.collector is not None and name != "shapes"
@@ -447,7 +559,15 @@ class Interp:
 
     # -- attribute access ------------------------------------------------
     def get_attr(self, obj, name: str):
-        if obj is itertools or obj is math:
+        if obj is itertools or obj is math or obj is pathlib:
+            return getattr(obj, name, UNK)
+        if obj is _OS_PROXY:
+            return _OsPath if name == "path" else getattr(_OsProxy, name, UNK)
+        if obj is _OsPath:
+            return getattr(_OsPath, name, UNK)
+        if obj is _YAML_PROXY:
+            return {"safe_load": _YamlProxy.safe_load, "load": _YamlProxy.load}.get(name, UNK)
+        if isinstance(obj, pathlib.PurePath):
             return getattr(obj, name, UNK)
         if obj is UNK or obj is None:
             return UNK
@@ -460,6 +580,10 @@ class Interp:
                 return sub
             return UNK
         if isinstance(obj, ClassVal):
+            if name == "__name__":
+                return obj.name
+            if name == "__mro__":
+                return tuple(_class_mro(obj))
             if name in obj.attrs:
                 return self._rec_attr(name, obj.attrs[name])
             if name in obj.methods:
@@ -535,7 +659,7 @@ class Interp:
             for e in node.elts:
                 if isinstance(e, ast.Starred):
                     sv = self.eval(e.value, env, mod, cls)
-                    if isinstance(sv, (list, tuple, set)):
+                    if isinstance(sv, (list, tuple, set, range)):
                         vals.extend(sv)
                     else:
                         return UNK
@@ -639,12 +763,20 @@ class Interp:
                     return val
             return last
         if isinstance(node, ast.Compare):
+            def has_unk(val):
+                if val is UNK:
+                    return True
+                if isinstance(val, (list, tuple)):
+                    return any(has_unk(v) for v in val)
+                if isinstance(val, dict):
+                    return any(has_unk(v) for v in val.values())
+                return False
             left = self.eval(node.left, env, mod, cls)
-            if left is UNK:
+            if has_unk(left):
                 return UNK
             for op, comp in zip(node.ops, node.comparators):
                 right = self.eval(comp, env, mod, cls)
-                if right is UNK:
+                if has_unk(right):
                     return UNK
                 try:
                     if isinstance(op, ast.Eq):
@@ -774,7 +906,9 @@ class Interp:
                 ok = True
                 for cond in gen.ifs:
                     cv = self.eval(cond, local2, mod, cls)
-                    if cv is UNK or not cv:
+                    # An unknown condition (host capability, vendor, dtype) is a
+                    # source selection, not a filter: include the shape.
+                    if cv is not UNK and not cv:
                         ok = False
                         break
                 if ok:
@@ -810,6 +944,45 @@ class Interp:
             return True
         return False
 
+    def _stub_base_set_shapes(self, func, args, kwargs):
+        """Emulate base.Benchmark.set_shapes from the repo's core_shapes.yaml
+        without entering the interpreter's disk/config branches."""
+        obj = func.obj
+        if not isinstance(obj, Obj):
+            return None
+        path = args[0] if args else kwargs.get("shape_file_path")
+        cfg = {}
+        if isinstance(path, str) and pathlib.Path(path).is_file():
+            try:
+                cfg = yaml.load(pathlib.Path(path).read_text(),
+                                Loader=yaml.CSafeLoader) or {}
+            except Exception:
+                cfg = {}
+        cls = obj.cls or func.cls
+        op = obj.attrs.get("op_name")
+        entry = cfg.get(op) if isinstance(op, str) else None
+        if not isinstance(entry, dict):
+            for c in _class_mro(cls):
+                if c.name == "Benchmark":
+                    continue
+                if isinstance(cfg.get(c.name), dict):
+                    entry = cfg[c.name]
+                    break
+        if isinstance(entry, dict) and "shapes" in entry:
+            shapes = shapes_of(entry.get("shapes"))
+            if shapes:
+                obj.attrs["shapes"] = shapes
+            if entry.get("shape_desc"):
+                obj.attrs["shape_desc"] = entry["shape_desc"]
+            return None
+        for c in _class_mro(cls):
+            if "DEFAULT_SHAPES" in c.attrs:
+                raw = c.attrs["DEFAULT_SHAPES"]
+                if isinstance(raw, (list, tuple)) and shapes_of(raw):
+                    obj.attrs["shapes"] = list(raw) if isinstance(raw, list) else raw
+                break
+        return None
+
     # -- calls -----------------------------------------------------------
     def eval_call(self, node, env, mod, cls):
         if isinstance(node.func, ast.Name) and node.func.id == "super":
@@ -821,7 +994,7 @@ class Interp:
         for a in node.args:
             if isinstance(a, ast.Starred):
                 av = self.eval(a.value, env, mod, cls)
-                if isinstance(av, (list, tuple)):
+                if isinstance(av, (list, tuple, range)):
                     args.extend(av)
                 elif av is UNK:
                     args.append(UNK)
@@ -848,8 +1021,9 @@ class Interp:
             return self.instantiate(func, args, kwargs)
         if isinstance(func, BoundMethod):
             if (self.stub_super_set_shapes
-                    and func.func.node.name == "set_shapes"):
-                return None
+                    and func.func.node.name == "set_shapes"
+                    and func.func.module.path.name == "base.py"):
+                return self._stub_base_set_shapes(func, args, kwargs)
             return self.call_function(func.func, args, kwargs, func.func.module,
                                       cls=func.cls, bound=func.obj)
         if isinstance(func, FuncVal):
@@ -999,6 +1173,8 @@ class Interp:
             closure = getattr(owner, "closure", None)
             if closure:
                 local.update(closure)
+        if func.closure:
+            local.update(func.closure)
         if bound is not None:
             local["self"] = bound
         if cls is not None and "classmethod" in func.decorators:
@@ -1040,7 +1216,10 @@ class Interp:
         child = Interp(self.depth + 1, self.collector, self.names + (node.name,),
                        created=self.created, created_classes=self.created_classes,
                        record_attrs=self.record_attrs,
-                       stub_super_set_shapes=self.stub_super_set_shapes)
+                       stub_super_set_shapes=self.stub_super_set_shapes,
+                       record_self_shapes=self.record_self_shapes,
+                       self_shapes_baseline=self.self_shapes_baseline,
+                       collect_local_shapes=self.collect_local_shapes)
         try:
             child.exec_block(node.body, local, mod, owner or cls)
         except ReturnEx as r:
@@ -1050,6 +1229,19 @@ class Interp:
         return None
 
     # -- statements ------------------------------------------------------
+    def _snapshot_self_shapes(self, env, mod, cls) -> None:
+        if not self.record_self_shapes or self.collector is None:
+            return
+        obj = env.get("self")
+        if isinstance(obj, Obj):
+            current = shapes_of(obj.attrs.get("shapes", []))
+            if self.self_shapes_baseline is not None:
+                base = [_shape_key(s) for s in self.self_shapes_baseline]
+                if [_shape_key(s) for s in current] == base:
+                    return
+            for shape in current:
+                self.collector.add(shape)
+
     def exec_block(self, stmts, env, mod, cls):
         for st in stmts:
             self.exec_stmt(st, env, mod, cls)
@@ -1141,20 +1333,49 @@ class Interp:
                 env1 = dict(env)
                 env2 = dict(env)
                 rets = []
-                for stmts, target_env in ((node.body, env1), (node.orelse, env2)):
+                returned = [False, False]
+                shape_obj = env.get("self") if self.record_self_shapes else None
+                shape_snapshots = []
+                if isinstance(shape_obj, Obj):
+                    base_shapes = shape_obj.attrs.get("shapes")
+                    before = list(base_shapes) if isinstance(base_shapes, list) else base_shapes
+                else:
+                    before = None
+                for idx, (stmts, target_env) in enumerate(
+                        ((node.body, env1), (node.orelse, env2))):
+                    if isinstance(shape_obj, Obj):
+                        shape_obj.attrs["shapes"] = (
+                            list(before) if isinstance(before, list) else before)
                     try:
                         self.exec_block(stmts, target_env, mod, cls)
                     except ReturnEx as r:
+                        returned[idx] = True
                         rets.append(r.value)
                     except (BreakEx, ContinueEx, AbortEx):
                         pass
-                if rets:
-                    if len(rets) == 2 and isinstance(rets[0], list) and isinstance(rets[1], list):
-                        raise ReturnEx(rets[0] + rets[1])
-                    raise ReturnEx(rets[0])
+                    if isinstance(shape_obj, Obj):
+                        value = shape_obj.attrs.get("shapes")
+                        shape_snapshots.append(value)
+                concrete = [v for v in rets if v is not None and v is not UNK]
+                if concrete:
+                    if len(concrete) == 2 and isinstance(concrete[0], list) \
+                            and isinstance(concrete[1], list):
+                        raise ReturnEx(concrete[0] + concrete[1])
+                    raise ReturnEx(concrete[0])
                 for k, v in env1.items():
                     if k not in env or env[k] is UNK:
                         env[k] = v
+                if isinstance(shape_obj, Obj) and shape_snapshots:
+                    merged: List[list] = []
+                    for value in shape_snapshots:
+                        merged = _merge_shapes(merged, shapes_of(value))
+                    if merged:
+                        shape_obj.attrs["shapes"] = [
+                            s if isinstance(s, (list, tuple)) else [s] for s in merged
+                        ]
+                    else:
+                        shape_obj.attrs["shapes"] = (
+                            list(before) if isinstance(before, list) else before)
         elif isinstance(node, ast.Try):
             try:
                 self.exec_block(node.body, env, mod, cls)
@@ -1176,7 +1397,9 @@ class Interp:
             self.exec_block(node.finalbody, env, mod, cls)
         elif isinstance(node, ast.With):
             for item in node.items:
-                self.eval(item.context_expr, env, mod, cls)
+                value = self.eval(item.context_expr, env, mod, cls)
+                if item.optional_vars is not None:
+                    self.assign_target(item.optional_vars, value, env, mod, cls)
             self.exec_block(node.body, env, mod, cls)
         elif isinstance(node, ast.Break):
             raise BreakEx()
@@ -1200,6 +1423,9 @@ class Interp:
             self._exec_import_from(node, env, mod, cls)
         elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             fv = FuncVal(node, mod, cls, _decorators(node))
+            if self.depth > 0:
+                fv.closure = dict(env)
+                fv.closure[node.name] = fv
             env[node.name] = fv
             mod.functions[node.name] = fv
         elif isinstance(node, ast.ClassDef):
@@ -1290,7 +1516,7 @@ class Interp:
     def assign_target(self, target, value, env, mod, cls):
         if isinstance(target, ast.Name):
             env[target.id] = value
-            if self.collector is not None:
+            if self.collector is not None and self.collect_local_shapes:
                 _record_instance_shape_name(self.collector, target.id, value)
             return
         if isinstance(target, ast.Attribute):
@@ -1321,6 +1547,10 @@ class Interp:
 _STDLIB_MODULES = {
     "itertools": itertools,
     "math": math,
+    "pathlib": pathlib,
+    "os": _OS_PROXY,
+    "os.path": _OsPath,
+    "yaml": _YAML_PROXY,
 }
 
 _BUILTINS = {
@@ -1329,10 +1559,13 @@ _BUILTINS = {
     "enumerate": enumerate, "zip": zip, "sum": sum, "min": min, "max": max,
     "abs": abs, "int": int, "float": float, "bool": bool, "str": str,
     "any": any, "all": all, "round": round, "itertools": itertools, "math": math,
+    "type": lambda x: x.cls if isinstance(x, Obj) else type(x),
     "product": itertools.product, "chain": itertools.chain,
     "combinations": itertools.combinations, "permutations": itertools.permutations,
     "repeat": itertools.repeat, "islice": itertools.islice, "super": "super",
     "isinstance": isinstance, "hasattr": hasattr, "getattr": getattr,
+    "open": lambda path, mode="r", *a, **k: FileObj(path, mode),
+    "repr": repr, "list": list,
 }
 
 
@@ -1417,6 +1650,8 @@ def _elem_kind(value):
         return "str"
     if isinstance(value, list):
         return "list"
+    if isinstance(value, dict):
+        return "dict"
     if value is None:
         return "none"
     return "other"
@@ -1427,6 +1662,19 @@ def _compatible(shape, existing_shapes) -> bool:
         return True
     sig = _shape_sig(shape)
     return any(_shape_sig(other) == sig for other in existing_shapes)
+
+
+def _method_reads_yaml(node) -> bool:
+    src = ast.unparse(node)
+    if "_get_shape_config_keys" in src or "SHAPE_CONFIG_KEYS" in src:
+        return True
+    for sub in ast.walk(node):
+        if isinstance(sub, ast.Name) and sub.id == "yaml":
+            return True
+        if isinstance(sub, ast.Attribute) and sub.attr in ("safe_load", "load"):
+            if isinstance(sub.value, ast.Name) and sub.value.id == "yaml":
+                return True
+    return False
 
 
 def _method_owner(cls: ClassVal, name: str) -> Optional[ClassVal]:
@@ -1446,15 +1694,24 @@ class ClassProbe:
 
     def __init__(self, cls: ClassVal):
         self.cls = cls
+        self.config_keys: List[str] = []
+        for c in _class_mro(cls):
+            keys = c.attrs.get("SHAPE_CONFIG_KEYS")
+            if isinstance(keys, (list, tuple)):
+                self.config_keys = [k for k in keys if isinstance(k, str)]
+                if self.config_keys:
+                    break
         self.init_attrs: Dict[str, object] = {}
         self.init_self_shapes: List[list] = []
         self.init_other_shapes: List[list] = []
+        self.init_config_shapes: List[list] = []
         self.own_attrs_shapes: List[list] = []
         self.default_shapes: List[list] = []
         self.base_default_shapes: List[list] = []
         self.set_owner: Optional[ClassVal] = None
         self.set_calls_super = False
         self.has_custom_set = False
+        self.set_noop = False
         self.set_reads_yaml = False
         self.super_uses_yaml = False
         self.more_shapes: List[list] = []
@@ -1512,9 +1769,13 @@ class ClassProbe:
         if self.has_custom_set:
             node = self.set_owner.methods["set_shapes"]
             src = ast.unparse(node)
+            body = [st for st in node.body
+                    if not (isinstance(st, ast.Expr)
+                            and isinstance(st.value, ast.Constant)
+                            and isinstance(st.value.value, str))]
+            self.set_noop = not body or all(isinstance(st, ast.Pass) for st in body)
             self.set_calls_super = "super().set_shapes" in src
-            self.set_reads_yaml = ("yaml" in src or "_get_shape_config_keys" in src
-                                   or "SHAPE_CONFIG_KEYS" in src)
+            self.set_reads_yaml = _method_reads_yaml(node)
             if self.set_calls_super:
                 # does the super set_shapes read the yaml instead of base defaults?
                 mro = _class_mro(cls)
@@ -1526,11 +1787,28 @@ class ClassProbe:
                     if "set_shapes" in c.methods:
                         parent = c
                         if not _is_base_benchmark(parent):
-                            psrc = ast.unparse(parent.methods["set_shapes"])
-                            self.super_uses_yaml = (
-                                "yaml" in psrc or "_get_shape_config_keys" in psrc
-                                or "SHAPE_CONFIG_KEYS" in psrc)
+                            self.super_uses_yaml = _method_reads_yaml(
+                                parent.methods["set_shapes"])
                         break
+
+        iu_owner = _method_owner(cls, "init_user_config")
+        if iu_owner is not None and not (
+                iu_owner.module.path.name == "base.py"
+                and iu_owner.name == "Benchmark"):
+            for st in ast.walk(iu_owner.methods["init_user_config"]):
+                if not isinstance(st, ast.Assign):
+                    continue
+                if not any(isinstance(t, ast.Attribute) and t.attr == "shapes"
+                           and isinstance(t.value, ast.Name) and t.value.id == "self"
+                           for t in st.targets):
+                    continue
+                try:
+                    val = Interp().eval(st.value, iu_owner.module.attrs,
+                                        iu_owner.module, iu_owner)
+                except Exception:
+                    continue
+                self.init_config_shapes = _merge_shapes(
+                    self.init_config_shapes, shapes_of(val))
 
         more_owner = _method_owner(cls, "set_more_shapes")
         if more_owner is not None and not _is_base_benchmark(more_owner):
@@ -1585,20 +1863,44 @@ class ClassProbe:
                     if name != "shapes" and _is_shape_name(name) \
                             and not _singular_shape_name(name):
                         self.iter_shapes = _merge_shapes(self.iter_shapes, shapes_of(value))
+                # Hardcoded `for shape in [...]` loops do not touch self.shapes;
+                # collect their literal/list iterables directly.
+                for sub in ast.walk(node):
+                    if not isinstance(sub, ast.For):
+                        continue
+                    try:
+                        val = Interp().eval(sub.iter, self.iter_owner.module.attrs,
+                                            self.iter_owner.module, self.iter_owner)
+                    except Exception:
+                        continue
+                    shapes = shapes_of(val)
+                    if shapes:
+                        self.iter_shapes = _merge_shapes(self.iter_shapes, shapes)
 
-    def run_set_shapes(self, initial: List[list]) -> List[list]:
+    def run_set_shapes(self, initial: List[list], op: Optional[str] = None) -> List[list]:
         owner = self.set_owner
         if owner is None:
             return list(initial)
         obj = Obj(self.cls)
         obj.attrs.update(self.init_attrs)
+        if op:
+            obj.attrs["op_name"] = op
         obj.attrs["shapes"] = [list(s) if isinstance(s, list) else s for s in initial]
         col = Collector()
-        interp = Interp(collector=col, stub_super_set_shapes=True)
+        interp = Interp(collector=col, stub_super_set_shapes=True,
+                        record_self_shapes=True, self_shapes_baseline=initial,
+                        collect_local_shapes=False)
+        node = owner.methods["set_shapes"]
+        pos = list(getattr(node.args, "posonlyargs", [])) + list(node.args.args)
+        call_args = []
+        if len(pos) > 1 or node.args.vararg:
+            core = owner.module.repo.root / "benchmark" / "core_shapes.yaml"
+            if core.is_file():
+                call_args = [str(core)]
         try:
             res = interp.call_function(
-                FuncVal(owner.methods["set_shapes"], owner.module, owner),
-                [], {}, owner.module, cls=owner, bound=obj)
+                FuncVal(node, owner.module, owner),
+                call_args, {}, owner.module, cls=owner, bound=obj)
         except ReturnEx as r:
             res = r.value
         except AbortEx:
@@ -1608,7 +1910,7 @@ class ClassProbe:
         final = shapes_of(obj.attrs.get("shapes", []))
         if not final:
             final = shapes_of(res)
-        return final
+        return _merge_shapes(col.shapes, final)
 
     def hardcoded_iterator_shapes(self) -> List[list]:
         shapes = _merge_shapes(self.iter_shapes, self.init_other_shapes)
@@ -1628,23 +1930,69 @@ def _yaml_lookup(probe: ClassProbe, key: str, core: Dict[str, dict]) -> List[lis
     return list(probe.default_shapes)
 
 
+def _drop_unresolved_custom(probe: ClassProbe, shapes: List[list]) -> List[list]:
+    """A custom set_shapes() that we could not evaluate (or that only leaves the
+    inherited Benchmark default) must not be written as if it were that class's
+    shape definition: doing so would override its real, source-defined shapes."""
+    if not probe.has_custom_set:
+        return shapes
+    if not shapes:
+        return []
+    if _is_generic_default(shapes, probe.base_default_shapes):
+        # A subclass that calls super().set_shapes() and filters it can
+        # legitimately leave the base defaults (or a subset); only an
+        # override that bypasses super and leaves the inherited list was
+        # unresolvable.
+        return shapes if probe.set_calls_super else []
+    return shapes
+
+
+def _core_entry_for(probe: ClassProbe, op: Optional[str],
+                    core: Dict[str, dict]) -> Optional[dict]:
+    # Direct config keys (e.g. mm, w8a8_block_fp8_matmul) first; fallback
+    # class-named keys (BlasBenchmark) come after the probe's own MRO keys so
+    # a class with its own core entry is not shadowed by a fallback schema.
+    direct = [k for k in probe.config_keys if not k.endswith("Benchmark")]
+    fallback = [k for k in probe.config_keys if k.endswith("Benchmark")]
+    keys = list(direct)
+    if op:
+        keys.append(op)
+    keys.extend(c.name for c in _class_mro(probe.cls) if c.name != "Benchmark")
+    keys.extend(fallback)
+    for key in keys:
+        entry = core.get(key)
+        if entry and entry.get("shapes"):
+            return entry
+    return None
+
+
 def _resolve_op_shapes(probe: ClassProbe, op: str,
                        core: Dict[str, dict]) -> List[list]:
+    if probe.init_config_shapes:
+        return probe.init_config_shapes
+    if probe.has_custom_set and probe.set_noop:
+        if probe.init_self_shapes and not _is_generic_default(
+                probe.init_self_shapes, probe.base_default_shapes):
+            return probe.init_self_shapes
+        return []
     if not probe.iter_reads_shapes:
-        return probe.hardcoded_iterator_shapes()
+        hard = probe.hardcoded_iterator_shapes()
+        if hard:
+            return _drop_unresolved_custom(probe, hard)
     if probe.has_custom_set:
         if probe.set_reads_yaml:
-            entry = core.get(op)
+            entry = _core_entry_for(probe, op, core)
             if entry and entry.get("shapes"):
                 return list(entry["shapes"])
             initial = list(probe.default_shapes) or \
                 _merge_shapes(probe.init_self_shapes, probe.init_other_shapes)
-            cand = probe.run_set_shapes(initial)
+            cand = probe.run_set_shapes(initial, op)
             base_def = {_shape_key(s) for s in probe.base_default_shapes}
             if cand and (not probe.default_shapes
                          or {_shape_key(s) for s in cand} != base_def):
-                return cand
-            return list(probe.default_shapes) or cand
+                return _drop_unresolved_custom(probe, cand)
+            return _drop_unresolved_custom(
+                probe, list(probe.default_shapes) or cand)
         if probe.set_calls_super:
             if probe.super_uses_yaml:
                 base = list(probe.default_shapes) or _yaml_lookup(probe, op, core)
@@ -1652,33 +2000,52 @@ def _resolve_op_shapes(probe: ClassProbe, op: str,
             else:
                 base = _yaml_lookup(probe, op, core)
                 initial = _merge_shapes(base, probe.more_shapes)
-            shapes = probe.run_set_shapes(initial)
-            return shapes or initial
+            shapes = probe.run_set_shapes(initial, op)
+            return _drop_unresolved_custom(probe, shapes or initial)
         initial = list(probe.init_self_shapes)
-        shapes = probe.run_set_shapes(initial)
-        if shapes:
-            return shapes
-        return list(probe.init_self_shapes)
+        shapes = probe.run_set_shapes(initial, op)
+        return _drop_unresolved_custom(probe, shapes)
     base = _yaml_lookup(probe, op, core)
     return _merge_shapes(base, probe.more_shapes)
 
 
 def _resolve_class_shapes(probe: ClassProbe, core: Dict[str, dict]) -> List[list]:
     cls = probe.cls
+    if probe.init_config_shapes:
+        return probe.init_config_shapes
+    if probe.has_custom_set and probe.set_noop:
+        if probe.init_self_shapes and not _is_generic_default(
+                probe.init_self_shapes, probe.base_default_shapes):
+            return probe.init_self_shapes
+        return []
     if not probe.iter_reads_shapes:
-        return probe.hardcoded_iterator_shapes()
-    entry = core.get(cls.name)
+        hard = probe.hardcoded_iterator_shapes()
+        if hard:
+            return _drop_unresolved_custom(probe, hard)
+    entry = None
+    for key in list(probe.config_keys) + [cls.name]:
+        candidate = core.get(key)
+        if candidate and candidate.get("shapes"):
+            entry = candidate
+            break
     class_base = (list(entry.get("shapes") or probe.default_shapes)
                   if entry is not None else [])
     if probe.has_custom_set:
+        if class_base:
+            # An explicit class entry in core_shapes.yaml is source-defined.
+            if probe.set_reads_yaml:
+                cand = probe.run_set_shapes(_merge_shapes(probe.default_shapes, class_base))
+                return _merge_shapes(class_base, cand)
         if probe.set_reads_yaml:
             initial = _merge_shapes(probe.default_shapes, class_base)
             cand = probe.run_set_shapes(initial)
             base_def = {_shape_key(s) for s in probe.base_default_shapes}
             if cand and (not probe.default_shapes
                          or {_shape_key(s) for s in cand} != base_def):
-                return _merge_shapes(class_base, cand)
-            return _merge_shapes(class_base, probe.default_shapes or cand)
+                return _drop_unresolved_custom(
+                    probe, _merge_shapes(class_base, cand))
+            return _drop_unresolved_custom(
+                probe, _merge_shapes(class_base, probe.default_shapes or cand))
         if probe.set_calls_super:
             if probe.super_uses_yaml:
                 base = list(probe.default_shapes) or class_base
@@ -1687,12 +2054,10 @@ def _resolve_class_shapes(probe: ClassProbe, core: Dict[str, dict]) -> List[list
                 base = class_base or list(probe.default_shapes)
                 initial = _merge_shapes(base, probe.more_shapes)
             shapes = probe.run_set_shapes(initial)
-            return shapes or initial
+            return _drop_unresolved_custom(probe, shapes or initial)
         initial = list(probe.init_self_shapes)
         shapes = probe.run_set_shapes(initial)
-        if shapes:
-            return _merge_shapes(class_base, shapes)
-        return _merge_shapes(class_base, probe.init_self_shapes)
+        return _drop_unresolved_custom(probe, _merge_shapes(class_base, shapes))
     base = class_base or list(probe.default_shapes)
     return _merge_shapes(base, probe.more_shapes)
 
@@ -1737,15 +2102,16 @@ def _class_init_op_names(cls: ClassVal) -> Set[str]:
     return names
 
 
-def _string_candidates(node, mod: Module, interp: Interp) -> Set[str]:
-    v = interp.eval(node, mod.attrs, mod, None)
+def _string_candidates(node, mod: Module, interp: Interp,
+                       env: Optional[dict] = None) -> Set[str]:
+    v = interp.eval(node, env if env is not None else mod.attrs, mod, None)
     if isinstance(v, str):
         return {v}
     if isinstance(node, ast.IfExp):
-        return _string_candidates(node.body, mod, interp) | \
-            _string_candidates(node.orelse, mod, interp)
+        return _string_candidates(node.body, mod, interp, env) | \
+            _string_candidates(node.orelse, mod, interp, env)
     if isinstance(node, ast.Attribute):
-        base = interp.eval(node.value, mod.attrs, mod, None)
+        base = interp.eval(node.value, env if env is not None else mod.attrs, mod, None)
         if isinstance(base, Module):
             name = base.attrs.get("OP_NAME")
             if isinstance(name, str):
@@ -1754,10 +2120,11 @@ def _string_candidates(node, mod: Module, interp: Interp) -> Set[str]:
 
 
 def _op_names_from_call(node: ast.Call, cls: ClassVal, mod: Module,
-                        interp: Interp, index: RepoIndex) -> Set[str]:
+                        interp: Interp, index: RepoIndex,
+                        env: Optional[dict] = None) -> Set[str]:
     for kw in node.keywords:
         if kw.arg == "op_name":
-            return _string_candidates(kw.value, mod, interp)
+            return _string_candidates(kw.value, mod, interp, env)
     init_node = None
     for c in _class_mro(cls):
         if "__init__" in c.methods:
@@ -1770,7 +2137,7 @@ def _op_names_from_call(node: ast.Call, cls: ClassVal, mod: Module,
         for i, a in enumerate(args):
             if a.arg == "op_name":
                 if i < len(node.args):
-                    return _string_candidates(node.args[i], mod, interp)
+                    return _string_candidates(node.args[i], mod, interp, env)
                 break
     return set()
 
@@ -1821,17 +2188,42 @@ def _collect_test_shape_sources(modules: List[Module]) -> List[Tuple[str, Option
         for fn in mod.tree.body:
             if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
-            assigns = []
-            for node in ast.walk(fn):
-                if not isinstance(node, ast.Assign):
+            # Local variables defined in the test body (e.g. custom_shapes) are
+            # common inputs to benchmark constructors and `.shapes = ...`.
+            local: Dict[str, object] = {}
+            assigns_nodes = [n for n in ast.walk(fn) if isinstance(n, ast.Assign)]
+            for node in sorted(assigns_nodes,
+                               key=lambda n: (getattr(n, "lineno", 0),
+                                              getattr(n, "col_offset", 0))):
+                try:
+                    val = Interp().eval(node.value, local, mod, None)
+                except Exception:
                     continue
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name):
+                        local[tgt.id] = val
+            assigns = []
+            for node in assigns_nodes:
                 for tgt in node.targets:
                     if not (isinstance(tgt, ast.Attribute) and tgt.attr == "shapes"):
                         continue
                     if isinstance(tgt.value, ast.Name) and tgt.value.id == "self":
                         continue
                     try:
-                        val = Interp().eval(node.value, mod.attrs, mod, None)
+                        val = Interp().eval(node.value, local, mod, None)
+                    except Exception:
+                        continue
+                    shapes = shapes_of(val)
+                    if shapes:
+                        assigns.append(shapes)
+            for node in ast.walk(fn):
+                if not isinstance(node, ast.Call):
+                    continue
+                for kw in node.keywords:
+                    if kw.arg is None or not _is_shape_name(kw.arg):
+                        continue
+                    try:
+                        val = Interp().eval(kw.value, local, mod, None)
                     except Exception:
                         continue
                     shapes = shapes_of(val)
@@ -1848,7 +2240,7 @@ def _collect_test_shape_sources(modules: List[Module]) -> List[Tuple[str, Option
                 cls = _resolve_callee_class(node.func, mod, interp)
                 if cls is None:
                     continue
-                for op in _op_names_from_call(node, cls, mod, interp, None):
+                for op in _op_names_from_call(node, cls, mod, interp, None, local):
                     if (id(cls), op) not in seen_pairs:
                         seen_pairs.add((id(cls), op))
                         pairs.append((cls, op))
@@ -1861,6 +2253,19 @@ def _collect_test_shape_sources(modules: List[Module]) -> List[Tuple[str, Option
     return out
 
 
+def _is_generic_default(shapes: List[list], base_default: List[list]) -> bool:
+    if not shapes or not base_default:
+        return False
+    return {_shape_key(s) for s in shapes} == {_shape_key(s) for s in base_default}
+
+
+def _base_defaults_of(cls: ClassVal) -> List[list]:
+    for c in _class_mro(cls):
+        if c.name == "Benchmark" and "DEFAULT_SHAPES" in c.attrs:
+            return _merge_shapes(shapes_of(c.attrs["DEFAULT_SHAPES"]))
+    return []
+
+
 def _build_class_keys(out: RepoShapes, class_resolved: Dict[int, List[list]],
                       test_sources) -> None:
     by_name: Dict[str, List[Tuple[ClassVal, List[list]]]] = {}
@@ -1868,6 +2273,12 @@ def _build_class_keys(out: RepoShapes, class_resolved: Dict[int, List[list]],
         shapes = list(class_resolved.get(id(cls), []))
         by_name.setdefault(cls.name, []).append((cls, shapes))
     # attach test-assigned shapes to the class that created the bench
+    test_classes = {id(cls) for _op, cls, _sh in test_sources if cls is not None}
+    for name, items in by_name.items():
+        by_name[name] = [
+            (c, [] if id(c) in test_classes
+             and _is_generic_default(sh, _base_defaults_of(c)) else sh)
+            for c, sh in items]
     for _op, cls, shapes in test_sources:
         if cls is None:
             continue
@@ -1878,16 +2289,23 @@ def _build_class_keys(out: RepoShapes, class_resolved: Dict[int, List[list]],
                     break
     for name, items in by_name.items():
         nonempty = [(c, sh) for c, sh in items if sh]
+        # A class with no shape definitions of its own simply inherits the base
+        # DEFAULT_SHAPES; that needs no class entry unless core_shapes defines one.
+        nonempty = [
+            (c, sh) for c, sh in nonempty
+            if name in out.core_yaml
+            or not _is_generic_default(sh, _base_defaults_of(c))
+        ]
         if not nonempty:
             continue
         if len(nonempty) > 1:
-            # Same class name defined in several modules: only merge when the
-            # shape schemas are compatible; otherwise the op_name keys drive the
-            # benchmarks and the ambiguous class key is left out.
-            sig_sets = [{_shape_sig(s) for s in sh} for _, sh in nonempty]
-            merged = set().union(*sig_sets)
-            if any(sig_sets[i].isdisjoint(sig_sets[j])
-                   for i in range(len(sig_sets)) for j in range(i + 1, len(sig_sets))):
+            # Same class name defined in several modules with different shape
+            # lists: the class key is ambiguous, so the op_name keys drive the
+            # benchmarks and the class key is left out (unless it is an explicit
+            # core_shapes key, which the repo itself defines).
+            shape_sets = [{_shape_key(s) for s in sh} for _, sh in nonempty]
+            if name not in out.core_yaml and any(
+                    shape_sets[0] != other for other in shape_sets[1:]):
                 continue
         shapes: List[list] = []
         for _, sh in nonempty:
@@ -1930,6 +2348,19 @@ def collect_repo(label: str, root: Path, *, include_profiles: bool = True) -> Re
             for op in _op_names_from_call(node, cls, mod, interp, index):
                 call_ops.setdefault(id(cls), set()).add(op)
 
+    # SHAPE_CONFIG_KEYS are alternate yaml keys read by a benchmark. Add each
+    # as a shape key for its class unless it is already a real op name (a shared
+    # key like w8a8_block_matmul belongs to the benchmark that defines it).
+    real_ops = {op for ops in call_ops.values() for op in ops}
+    for cls in class_defs:
+        for st in cls.node.body:
+            if isinstance(st, ast.Assign) and any(
+                    isinstance(t, ast.Name) and t.id == "SHAPE_CONFIG_KEYS"
+                    for t in st.targets):
+                for key in _key_strings(st.value):
+                    if key not in out.class_names and key not in real_ops:
+                        call_ops.setdefault(id(cls), set()).add(key)
+
     # classes defined inside test/helper functions
     nested_seen = {id(c) for c in class_defs}
     for mod in modules:
@@ -1952,16 +2383,6 @@ def collect_repo(label: str, root: Path, *, include_profiles: bool = True) -> Re
                     out.class_names.add(cls.name)
             for cls, op in interp.created or []:
                 call_ops.setdefault(id(cls), set()).add(op)
-
-    # SHAPE_CONFIG_KEYS names are alternative yaml keys read by the benchmark
-    for cls in class_defs:
-        for st in cls.node.body:
-            if isinstance(st, ast.Assign) and any(
-                    isinstance(t, ast.Name) and t.id == "SHAPE_CONFIG_KEYS"
-                    for t in st.targets):
-                for key in _key_strings(st.value):
-                    if key not in out.class_names:
-                        call_ops.setdefault(id(cls), set()).add(key)
 
     probes: Dict[int, ClassProbe] = {}
     for cls in class_defs:
@@ -1996,7 +2417,7 @@ def collect_repo(label: str, root: Path, *, include_profiles: bool = True) -> Re
     # store resolved by class on a side map used by _build_op_keys below
     out._class_resolved_op = op_class_resolved  # type: ignore[attr-defined]
     _build_op_keys_resolved(out, class_resolved, op_class_resolved, test_sources,
-                            include_profiles)
+                            include_profiles, probes)
 
     # final entries
     by_key: Dict[str, dict] = {}
@@ -2026,7 +2447,8 @@ def collect_repo(label: str, root: Path, *, include_profiles: bool = True) -> Re
 
 def _build_op_keys_resolved(out: RepoShapes, class_resolved: Dict[int, List[list]],
                             op_class_resolved: Dict[str, Dict[int, List[list]]],
-                            test_sources, include_profiles: bool) -> None:
+                            test_sources, include_profiles: bool,
+                            probes: Optional[Dict[int, ClassProbe]] = None) -> None:
     by_op: Dict[str, List[Tuple[ClassVal, List[list]]]] = {}
     for op, mapping in op_class_resolved.items():
         for cls in out.class_objs:
@@ -2043,9 +2465,14 @@ def _build_op_keys_resolved(out: RepoShapes, class_resolved: Dict[int, List[list
         core_shapes = list(core_entry.get("shapes") or []) if core_entry else []
         profile_shapes = list((out.profile_yaml.get(op) or {}).get("shapes") or []) \
             if include_profiles else []
-        class_items = [(c, sh) for c, sh in by_op.get(op, [])
-                       if sh and c.name not in CLASS_ENTRY_FIRST]
         extra_items = [(c, sh) for c, sh in test_by_op.get(op, []) if sh]
+        extra_classes = {id(c) for c, _ in extra_items if c is not None}
+        class_items = [
+            (c, sh) for c, sh in by_op.get(op, [])
+            if sh and c.name not in CLASS_ENTRY_FIRST
+            and not (id(c) in extra_classes
+                     and _is_generic_default(sh, _base_defaults_of(c)))
+        ]
 
         shapes: List[list] = []
         primary_sigs: Set[tuple] = set()

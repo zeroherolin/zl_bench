@@ -312,3 +312,137 @@ def test_incompatible_class_entry_wins_over_op_entry(monkeypatch):
     b2.shapes = [(9, 9, 9, 9)]
     plugin._apply_entry(b2)
     assert b2.shapes == [(2, 384, 384, 384)]
+
+
+def test_complex_backward_shapes_do_not_break_the_budget(monkeypatch):
+    # Config-style shapes contain nested lists/strings/None; math.prod raises
+    # TypeError on them. The plugin must keep them instead of crashing.
+    entries = {"op": {"shapes": [[[2, 9, 4], [4, 4], [3, 3]], [8, 8], "cfg"]}}
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class Backward(FakeBenchmark):
+        is_backward = True
+        MAX_BACKWARD_ELEMENTS = 100
+
+    b = Backward("op", [(9, 9)])
+    b.shapes = [([2, 9, 4], [4, 4], [3, 3]), (8, 8), "cfg"]
+    plugin._apply_entry(b)
+    assert b.shapes == [([2, 9, 4], [4, 4], [3, 3]), (8, 8), "cfg"]
+    # numeric shapes over the budget are still dropped, as upstream does
+    b.MAX_BACKWARD_ELEMENTS = 4
+    monkeypatch.setattr(plugin, "_entries", {"op": {"shapes": [[2, 2], [9, 9]]}})
+    plugin._apply_entry(b)
+    assert b.shapes == [(2, 2)]
+
+
+def test_base_set_shapes_backward_budget_tolerates_complex_shapes():
+    class Base:
+        is_backward = True
+        MAX_BACKWARD_ELEMENTS = 4
+
+        def set_shapes(self, shape_file_path=None):
+            self.shapes = [([2, 9, 4], [4, 4]), (9, 9), (2, 2)]
+
+    Base.set_shapes = staticmethod(Base.set_shapes)
+    plugin._patch_base_set_shapes(Base)
+    b = Base()
+    b.set_shapes("x.yaml")
+    assert b.shapes == [([2, 9, 4], [4, 4]), (2, 2)]
+
+
+def test_op_entry_filters_shapes_to_benchmark_schema(monkeypatch):
+    entries = {"op": {"shapes": [[1, 2, 3], [4, 5], "cfg"]}}
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class Bench(FakeBenchmark):
+        pass
+
+    b = Bench("op", [(9, 9)])
+    b.shapes = [(9, 9)]
+    plugin._apply_entry(b)
+    assert b.shapes == [(4, 5)]
+
+
+def test_noop_set_shapes_keeps_shapes_assigned_by_the_test(monkeypatch):
+    entries = {"op": {"shapes": [[1, 2, 3]]}}
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class Bench(FakeBenchmark):
+        def set_shapes(self, *args, **kwargs):
+            pass
+
+    b = Bench("op", [(9, 9)])
+    b.shapes = [(7, 7)]
+    plugin._apply_entry(b)
+    assert b.shapes == [(7, 7)]
+
+
+def test_per_case_benchmark_keeps_its_instance_shapes(monkeypatch):
+    entries = {"mamba_mixer2": {"shapes": [["case_a"], ["case_b"]]}}
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class MambaMixer2Benchmark(FakeBenchmark):
+        pass
+
+    b = MambaMixer2Benchmark("mamba_mixer2", [("case_b",)])
+    b.shapes = [("case_b",)]
+    plugin._apply_entry(b)
+    assert b.shapes == [("case_b",)]
+
+
+def test_local_contract_shape_file_redirect_preserves_default_shapes(monkeypatch, tmp_path):
+    import types
+    from pathlib import Path
+
+    repo_bench = tmp_path / "benchmark"
+    repo_bench.mkdir()
+    (repo_bench / "core_shapes.yaml").write_text("rejection_sample:\n  shapes: []\n")
+    import inspect
+
+    def fake_getsource(cls):
+        return str(repo_bench / "test_rejection.py")
+
+    monkeypatch.setattr(inspect, "getsourcefile", fake_getsource)
+
+    class RejectionSampleBenchmark(FakeBenchmark):
+        DEFAULT = [(1, 0, 128, "bonus", False, False)]
+
+        def set_shapes(self, shape_file=None):
+            if shape_file and shape_file != str(repo_bench / "core_shapes.yaml"):
+                raise ValueError("rejection_sample uses its explicit local contract matrix")
+            self.shapes = list(self.DEFAULT)
+
+    plugin._patch_local_contract_shape_file(RejectionSampleBenchmark)
+    b = RejectionSampleBenchmark("rejection_sample", [])
+    b.shapes = []
+    b.set_shapes("/tmp/resolved.yaml")
+    assert b.shapes == [(1, 0, 128, "bonus", False, False)]
+    # the resolved yaml entry is applied after the local-contract redirect
+    monkeypatch.setattr(plugin, "_entries",
+                        {"rejection_sample": {"shapes": [[32, 5, 1025, "middle", True, False]]}})
+    plugin._apply_entry(b)
+    assert b.shapes == [(32, 5, 1025, "middle", True, False)]
+
+
+def test_case_binding_benchmark_is_reported_as_selected_from_key(monkeypatch, capsys):
+    monkeypatch.setattr(plugin, "_entries",
+                        {"moe_permute": {"shapes": [["decode1"]]}})
+    monkeypatch.setattr(plugin, "_benches", [])
+    monkeypatch.setattr(plugin, "_own_inputs", set())
+    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "")
+
+    class Benchmark(FakeBenchmark):
+        pass
+
+    plugin._patch_init_user_config(Benchmark)
+
+    class MoEPermuteBenchmark(Benchmark):
+        pass
+
+    b = MoEPermuteBenchmark("moe_permute", [{"case": ("decode1",)}])
+    b.shapes = [{"case": ("decode1",)}]
+    b.init_user_config()
+    plugin.pytest_sessionfinish(None, 0)
+    err = capsys.readouterr().err
+    assert "SHAPE_KEYS_UNUSED" not in err
+    assert "shapes of moe_permute: 1 selected from key 'moe_permute'" in err

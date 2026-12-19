@@ -1941,7 +1941,6 @@ vllm:gdn_w8a16@gdn_w8a16
 vllm:gelu_and_mul@gelu_and_mul
 vllm:get_num_sampled_and_rejected_perf@input_batch
 vllm:grouped_gemma_rmsnorm@grouped_gemma_rmsnorm
-vllm:gumbel_sample_benchmark@gumbel_sample
 vllm:hc_combine@hc_combine
 vllm:hc_combine_norm@hc_combine_norm
 vllm:hc_combine_norm_perf@hyperconnection
@@ -1970,10 +1969,8 @@ vllm:mhc_shifted_post_pre@mhc_shifted_post_pre
 vllm:min_p_perf@min_p
 vllm:moe_align_block_size_triton@moe_align_block_size_triton
 vllm:moe_permute@moe_permute
-vllm:moe_permute_vllm032@moe_permute
 vllm:moe_sum@moe_sum
 vllm:moe_unpermute@moe_unpermute
-vllm:moe_unpermute_vllm032@moe_unpermute
 vllm:mrope_gems_vs_torch@mrope
 vllm:mv_and_outer_benchmark@blas_perf_parallel
 vllm:outer@outer

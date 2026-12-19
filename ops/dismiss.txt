@@ -62,6 +62,7 @@ vllm:megamoe_rank_sample_aggregation_rejects_invalid_input@megamoe
 # needs the pytest-benchmark fixture (not the FlagGems Benchmark framework)
 vllm:triton_unified_attention_perf@triton_unified_attention_perf
 # print their own table or json lines
+vllm:gumbel_sample_benchmark@gumbel_sample
 vllm:chunk_kda_with_fused_gate_perf@FLA/test_chunk_kda_with_fused_gate
 vllm:fused_recurrent_kda@FLA/test_fused_recurrent_kda
 vllm:glm5_cache_performance@glm5_cache_perf
@@ -73,3 +74,19 @@ vllm:perf_chunk_gla@FLA/test_chunk_gla_perf
 # vllm 0.20.2 exposes no _chunk_kda_fwd_with_cumulative_g (3 of 9 cases fail);
 # requires a newer vLLM FLA checkout
 vllm:kda_bounded_perf@kda_bounded_perf
+
+# ==== environment limits: vLLM 0.20.2 lacks the native APIs below (NVIDIA)
+# rerun these after upgrading vLLM
+vllm:chunk_kda@FLA/test_chunk_kda vendor=nvidia
+vllm:kda_recoverssm_verify@kda_recoverssm_verify vendor=nvidia
+vllm:mamba_mixer2_032@mamba_mixer2 vendor=nvidia
+vllm:marlin_gemm@marlin_gemm vendor=nvidia
+vllm:moe_permute@moe_permute vendor=nvidia
+vllm:moe_unpermute@moe_unpermute vendor=nvidia
+vllm:quantize_and_insert_k_cache@quantize_and_insert_k_cache vendor=nvidia
+vllm:run_kda_projection_overlap@run_kda_projection_overlap vendor=nvidia
+
+# ==== not selected at the fixed --level core
+# upstream deselects the vLLM 0.32 sweeps in core runs
+vllm:moe_permute_vllm032@moe_permute
+vllm:moe_unpermute_vllm032@moe_unpermute

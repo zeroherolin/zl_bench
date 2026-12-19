@@ -41,7 +41,7 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
+验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。已在 NVIDIA 环境跑过全量单 shape 筛查；依赖 vLLM 0.20.2 所缺原生接口的算子保留在 `ops/dismiss.txt`（`vendor=nvidia`），待升级 vLLM 后复核。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
 
 ## 环境要求与安装
 
@@ -168,7 +168,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - 使用 `--dtypes` 时，不支持的 dtype 会去掉过滤重跑；没有 SUCCESS 行的其他失败会做一次不限 dtype 的救援重跑。
 - `ops_status.csv` 备注统计 `no_graph_rows`、`replay_fallback`、`graph_oom_retry`，并标记 `shape_keys_unused` / `ir_dump_failed`。
 - NVIDIA 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
-- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单 `--all` 选出 2200 个算子。
+- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；MetaX `auto` 2060）。
 
 ### 多设备并行 autotune sweep
 
@@ -180,7 +180,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 
 ## 配置
 
-`python/run_pytest.py` 通过环境变量配置；`python/run_batch.py` 按算子在每个子进程中设置。上游 level 固定为 `--level core`，mode 默认为 `--mode kernel`，可用 `BENCH_MODE` 或算子列表条目改为 `cudagraph`。
+`python/run_pytest.py` 通过环境变量配置；`python/run_batch.py` 按算子在每个子进程中设置。上游 level 固定为 `--level core`。mode 默认使用上游的 kernel 默认值（不显式传 `--mode`，这样不能使用 graph 的 benchmark 可以自行选择 operator，例如 `triton_ihc_pre`）；`BENCH_MODE=cudagraph` 或算子列表条目（`mode=cudagraph`）会显式传入 `--mode cudagraph`。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -191,7 +191,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 | `DTYPES` | 空（上游全量） | 空格分隔的 dtype 白名单 |
 | `REPLAY_FROM` | 空（record 模式） | 要 replay 其 autotune 选择的运行目录 |
 | `USE_FLAGTUNE` | `0` | `1` 使用 FlagTune 扩展空间；A/B 两侧须一致 |
-| `BENCH_MODE` | `kernel` | 上游 `--mode`：`kernel` 或 `cudagraph`；算子列表条目可覆盖 |
+| `BENCH_MODE` | `kernel` | 上游 mode：`kernel`（上游默认）或 `cudagraph`（显式传入）；算子列表条目可覆盖 |
 | `PARALLEL_WARMUP_GPUS` | 空（串行） | sweep 分片到 N（≥2）张可见设备 |
 | `GRAPH_MAX_CALLS` | `1000` | 单张捕获 graph 最多调用次数；`0` 不设上限 |
 | `OUT_DIR` | `runs/<op>_<timestamp>` | 输出目录 |
@@ -203,7 +203,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 
 ### shape 集
 
-`shape/all_ops_single.yaml`（每个键一个代表性、耗时受控的 shape，`run_batch.py` 默认）与 `shape/all_ops_multi.yaml`（Gems 仓库里能收集到的全部 shape，`run_pytest.py` 默认）顶层键为 op_name、Benchmark 类名或额外 shape 键；两个仓库和所有目标平台共用同一份集合。
+`shape/all_ops_single.yaml`（每个键一个代表性、耗时受控的 shape，`run_batch.py` 默认）与 `shape/all_ops_multi.yaml`（Gems 仓库里能静态收集到的全部 shape，`run_pytest.py` 默认）顶层键为 op_name、Benchmark 类名或额外 shape 键；两个仓库和所有目标平台共用同一份集合。
 
 ```yaml
 softmax:
@@ -212,10 +212,10 @@ softmax:
   - [64, 512, 512]
 ```
 
-- shape 全部从 FlagGems 与 FlagGems-vllm 静态收集：`core_shapes.yaml`、`model(s)_shapes/*.yaml`、类属性/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` 中的 shape 表、`TestParam`/dataclass 网格、baseline workload 网格，以及测试函数里直接写的 `bench.shapes = ...`。仓库里没有的 shape 不会加入。
-- single 集合按张量维数乘积估算工作量（嵌套 shape 按各张量求和），取不超过 `2**24` 的最大 shape；全部超出时取最小的。
+- shape 全部从 FlagGems 与 FlagGems-vllm 静态收集：`core_shapes.yaml`、`model(s)_shapes/*.yaml`、类属性/`set_shapes`/`set_more_shapes`/`get_input_iter`/`__init__` 中的 shape 表、`TestParam`/dataclass 网格、baseline workload 网格，以及测试函数里直接写的 `bench.shapes = ...`（包括传给构造函数的局部变量）。仓库里没有的 shape 不会加入；自定义 shape 来源无法解析的类保持其自身 benchmark 的 shape，不用继承的默认值填充。按 case 参数化的 benchmark（如 `MambaMixer2Benchmark`）保留逐实例选择 shape。
+- single 集合按张量维数乘积估算工作量（嵌套 shape 按各张量求和），取不超过 `2**24` 的最大 shape；全部超出时取最小的。若通用选出的 shape 被测试过滤或无法解包，`gen_inventory.py` 的 `SINGLE_SHAPE_PINS` 会从仓库内已有 shape 中指定代表项。
 - 键可加限定：`vllm:<name>`、`metax:<name>` 或 `vllm@mthreads:<name>`（优先级 普通 < 仓库 < 厂商 < 仓库@厂商）。两个仓库定义完全相同的键保持普通键；shape 列表不同的键按仓库限定（`vllm:<name>`）。`run_pytest.py` 解析后写入本次运行的 `shapes.yaml`。
-- 共享同一 op_name 但 shape schema 互斥的两个类各自保留类名键；覆盖插件在类名键与 op_name 键 schema 互斥时优先类名键，否则用 op_name 键。
+- 共享同一 op_name 但 shape schema 互斥的两个类各自保留类名键；覆盖插件在类名键与 op_name 键 schema 互斥时优先类名键，否则按 benchmark 自身的 schema 筛选 op_name 条目；`set_shapes()` 是空操作的 benchmark 只会应用与其测试所设 schema 匹配的 shape，否则保留测试设置的 shape。
 - 日志会打印 shape 来源，来源不符时打印 `SHAPE_KEYS_UNUSED`；可用 `gen_inventory.py --check-shapes` 离线校验。详见[shape 覆盖](docs/design.zh-CN.md#shape-覆盖)。
 
 插件由 `python/run_pytest.py` 的 `PLUGINS` 列表加载；各插件作用及关闭时机见 [docs/design.zh-CN.md](docs/design.zh-CN.md#插件)。

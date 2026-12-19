@@ -28,12 +28,14 @@ without a yaml entry keep their upstream shapes.
 
 from __future__ import annotations
 
+import ast
 import functools
 import inspect
 import math
 import os
 import re
 import sys
+import textwrap
 
 import yaml
 
@@ -51,6 +53,18 @@ _own_inputs: set = set()  # op_names whose inputs came from a get_input_iter tha
 # with the generic benchmark but reads (input_shape, normalized_shape, eps)
 # triples from the LayernormBenchmark entry, which the generic shape list is not.
 _CLASS_ENTRY_FIRST = {"LayernormBenchmark"}
+
+# Benchmark instances whose shapes are already selected per parametrized case
+# (the resolved shape file drives pytest_generate_tests; set_shapes() only
+# reports the case that instance represents). An op-level yaml entry must not
+# replace that one-case list with every case in the file.
+_KEEP_BENCHMARK_SHAPES = {
+    "MambaMixer2Benchmark",
+    "MoEPermuteBenchmark",
+    "MoEUnpermuteSweepBenchmark",
+    "VLLM032MoEUnpermuteBenchmark",
+    "LightningIndexerBenchmark",
+}
 
 
 def _yaml_entry(op_name):
@@ -96,10 +110,36 @@ def _only_assigns_shapes(func) -> bool:
     return "self.shapes" in source and not _SHAPES_READ_RE.search(source)
 
 
-def _as_upstream(shapes) -> list:
-    """The shapes of a yaml entry: tuple each, scalars kept as scalars for
-    benchmarks that use 1-D integer shape lists."""
-    return [tuple(s) if isinstance(s, (list, tuple)) else s for s in shapes]
+def _as_upstream(shapes, have=None) -> list:
+    """The shapes of a yaml entry in the container types upstream expects.
+
+    Upstream's base set_shapes makes each top-level shape a tuple; nested
+    elements (e.g. coupled batch shapes or config tuples) keep whatever type
+    the benchmark's own shape uses. When the existing shapes have a matching
+    structure, restore tuple-vs-list per element; otherwise keep nested lists."""
+    def conv(value, template):
+        if isinstance(value, (list, tuple)) \
+                and isinstance(template, (list, tuple)) \
+                and len(value) == len(template):
+            elems = [conv(v, t) for v, t in zip(value, template)]
+            return tuple(elems) if isinstance(template, tuple) else elems
+        return value
+
+    have_list = list(have or [])
+    out = []
+    for shape in shapes:
+        if isinstance(shape, (list, tuple)):
+            tmpl = next(
+                (h for h in have_list
+                 if isinstance(h, (list, tuple)) and len(h) == len(shape)),
+                None)
+            if tmpl is not None:
+                out.append(tuple(conv(v, t) for v, t in zip(shape, tmpl)))
+            else:
+                out.append(tuple(shape))
+        else:
+            out.append(shape)
+    return out
 
 
 def _elem_kind(value):
@@ -111,6 +151,8 @@ def _elem_kind(value):
         return "str"
     if isinstance(value, (list, tuple)):
         return "list"
+    if isinstance(value, dict):
+        return "dict"
     if value is None:
         return "none"
     return "other"
@@ -120,6 +162,55 @@ def _shape_sig(shape):
     if isinstance(shape, (list, tuple)):
         return (len(shape), tuple(sorted({_elem_kind(x) for x in shape})))
     return ("scalar", _elem_kind(shape))
+
+
+def _canon_sig(shape):
+    if isinstance(shape, (list, tuple)):
+        return ("seq", len(shape), tuple(sorted({_elem_kind(x) for x in shape})))
+    return ("seq", 1, (_elem_kind(shape),))
+
+
+def _set_shapes_noop(cls) -> bool:
+    """A class whose own set_shapes() is just `pass` keeps shapes set by the
+    test (e.g. EinsumGenericBenchmark); an op/class yaml key must not replace them."""
+    fn = getattr(cls, "set_shapes", None)
+    if fn is None:
+        return False
+    try:
+        src = inspect.getsource(fn)
+        tree = ast.parse(textwrap.dedent(src))
+    except (OSError, TypeError, SyntaxError, IndentationError):
+        return False
+    node = next((n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)), None)
+    if node is None:
+        return False
+    body = [st for st in node.body
+            if not (isinstance(st, ast.Expr) and isinstance(st.value, ast.Constant)
+                    and isinstance(st.value.value, str))]
+    return not body or all(isinstance(st, ast.Pass) for st in body)
+
+
+def _shape_numel(shape):
+    """Product of a numeric shape, or None when the shape holds non-numeric
+    structure (nested config lists, flags, labels) that math.prod cannot take.
+
+    Upstream's backward budget assumes plain integer dimensions; a config-style
+    entry such as (input_shape, normalized_shape, eps) has no single element
+    count, so the budget leaves it alone instead of raising TypeError."""
+    if not isinstance(shape, (list, tuple)):
+        return None
+    total = 1
+    for dim in shape:
+        if isinstance(dim, (bool, int, float)):
+            total *= dim
+        else:
+            return None
+    return total
+
+
+def _within_backward_budget(shape, cap) -> bool:
+    numel = _shape_numel(shape)
+    return numel is None or numel <= cap
 
 
 def _entries_overlap(a, b):
@@ -136,14 +227,22 @@ def _class_entry_for(cls, op_entry):
     an op_name with incompatible shape schemas (e.g. MetaXLinearPolicyBenchmark's
     (m, n, k, bias) vs BlasBenchmark's (B, M, N, K) for `linear`). In that case the
     class-name key carries the benchmark's own shapes. Entry names in _CLASS_ENTRY_FIRST
-    always win when present."""
+    always win when present. A class entry that only repeats the base Benchmark
+    defaults is never used to override a real op_name entry."""
     class_entry = _yaml_entry(cls.__name__)
     if class_entry is None:
         return None, None
     if cls.__name__ in _CLASS_ENTRY_FIRST:
         return class_entry, cls.__name__
-    if op_entry is not None and not _entries_overlap(class_entry, op_entry):
-        return class_entry, cls.__name__
+    if op_entry is not None:
+        base_entry = _yaml_entry("Benchmark")
+        if base_entry is not None:
+            base_sigs = {_shape_sig(s) for s in base_entry.get("shapes") or []}
+            class_sigs = {_shape_sig(s) for s in class_entry.get("shapes") or []}
+            if class_sigs and class_sigs <= base_sigs:
+                return None, None
+        if not _entries_overlap(class_entry, op_entry):
+            return class_entry, cls.__name__
     return None, None
 
 
@@ -160,18 +259,35 @@ def _entry_for(bench):
 
 def _apply_entry(self) -> None:
     """Put the shapes of the benchmark's yaml entry into self.shapes."""
-    entry = _entry_for(self)
+    cls = type(self)
+    if cls.__name__ in _KEEP_BENCHMARK_SHAPES:
+        return
+    op_entry = _yaml_entry(getattr(self, "op_name", None))
+    cls_entry, _key = _class_entry_for(cls, op_entry)
+    is_class_entry = cls_entry is not None
+    entry = cls_entry if is_class_entry else op_entry
     if entry is None:
         return
     shapes = entry["shapes"]
-    have = {_arity(s) for s in self.shapes or []}
+    have_shapes = self.shapes or []
+    have = {_arity(s) for s in have_shapes}
     want = {_arity(s) for s in shapes}
     if len(have) == 1 and len(want) == 1 and have != want:
         print(f"{tag(_TAG)} keep subclass shapes for {self.op_name!r}: it "
               f"normalizes arity to {next(iter(have))}, yaml has "
               f"{next(iter(want))}", file=sys.stderr)
         return
-    self.shapes = _as_upstream(shapes)
+    if (not is_class_entry or _set_shapes_noop(cls)) and have_shapes:
+        have_sigs = {_canon_sig(s) for s in have_shapes}
+        compatible = [s for s in shapes if _canon_sig(s) in have_sigs]
+        if not compatible:
+            print(f"{tag(_TAG)} keep subclass shapes for {self.op_name!r}: "
+                  f"no yaml shape matches its {len(have_shapes)} shape(s)",
+                  file=sys.stderr)
+            return
+        if len(compatible) != len(shapes):
+            shapes = compatible
+    self.shapes = _as_upstream(shapes, have_shapes)
     if "shape_desc" in entry:
         self.shape_desc = entry["shape_desc"]
     if getattr(self, "is_backward", False):
@@ -179,7 +295,7 @@ def _apply_entry(self) -> None:
         if cap is not None:
             # Preserve upstream's VRAM guard: set_shapes() dropped backward shapes
             # over the cap, and putting the yaml shapes back must not undo that.
-            kept = [s for s in self.shapes if math.prod(s) <= cap]
+            kept = [s for s in self.shapes if _within_backward_budget(s, cap)]
             if kept:
                 self.shapes = kept
 
@@ -324,15 +440,84 @@ def _load(path: str) -> dict:
         return {}
 
 
+def _patch_local_contract_shape_file(cls) -> None:
+    """Let a benchmark whose set_shapes() rejects any external shape file use its
+    local default contract matrix under zl_bench's resolved shape file.
+
+    RejectionSampleBenchmark raises unless the path is the repo's own
+    core_shapes.yaml; the resolved run shape file lives elsewhere, so redirect
+    the call to the repo file. The yaml entry is then applied by the usual
+    init_user_config wrapper."""
+    original = getattr(cls, "set_shapes", None)
+    if original is None or getattr(original, "_zl_local_contract", False):
+        return
+    import inspect
+    from pathlib import Path
+
+    source = inspect.getsourcefile(cls)
+    if source is None:
+        return
+    default = Path(source).with_name("core_shapes.yaml")
+
+    @functools.wraps(original)
+    def set_shapes(self, shape_file=None):
+        try:
+            return original(self, shape_file)
+        except ValueError as exc:
+            if "explicit local contract matrix" not in str(exc):
+                raise
+            return original(self, str(default))
+
+    set_shapes._zl_local_contract = True
+    cls.set_shapes = set_shapes
+
+
+def _patch_base_set_shapes(benchmark_cls) -> None:
+    """Keep upstream's backward shape budget from crashing on complex entries.
+
+    base.Benchmark.set_shapes filters backward shapes with math.prod(s), which
+    raises TypeError for config-style shapes containing nested lists, strings or
+    None. The override plugin applies the shape yaml itself; this wrapper skips
+    the base class's budget while it loads, then re-applies the same budget with
+    the safe product."""
+    original = getattr(benchmark_cls, "set_shapes", None)
+    if original is None or getattr(original, "_zl_safe_backward_cap", False):
+        return
+
+    @functools.wraps(original)
+    def set_shapes(self, shape_file_path=None):
+        if not getattr(self, "is_backward", False) or \
+                getattr(self, "MAX_BACKWARD_ELEMENTS", None) is None:
+            return original(self, shape_file_path)
+        cap = self.MAX_BACKWARD_ELEMENTS
+        backward = self.is_backward
+        self.is_backward = False
+        try:
+            result = original(self, shape_file_path)
+        finally:
+            self.is_backward = backward
+        kept = [s for s in self.shapes
+                if _within_backward_budget(s, cap)]
+        if kept:
+            self.shapes = kept
+        return result
+
+    set_shapes._zl_safe_backward_cap = True
+    benchmark_cls.set_shapes = set_shapes
+
+
 def pytest_collection_finish(session):
     # After collection: every Benchmark subclass is defined by now, and
     # ir_dump (trylast) wraps the get_input_iter installed here.
     _entries.update(_load(session.config.getoption("shape_file", default="")))
     from benchmark import base
     _patch_init_user_config(base.Benchmark)
+    _patch_base_set_shapes(base.Benchmark)
 
     redirected, bespoke = 0, []
     for cls in benchmark_classes():
+        if cls.__name__ == "RejectionSampleBenchmark":
+            _patch_local_contract_shape_file(cls)
         if cls is not base.Benchmark and "init_user_config" in cls.__dict__:
             own_init = cls.__dict__["init_user_config"]
             cls.init_user_config = _configured(own_init, _only_assigns_shapes(own_init))
@@ -410,6 +595,10 @@ def _shape_source(name, cls, have, test_name: str):
             and _arity(have[0]) != _arity(want[0]):
         # fix 1 left them alone: the subclass derived them from the entry
         return f"{name}: {len(have)} derived from key {key!r} (other arity)", None
+    elif own and cls.__name__ == "MoEPermuteBenchmark":
+        # set_shapes() reads the resolved shape file itself and stores the
+        # selected workload bindings (dicts), so the case names match the key.
+        return f"{name}: {len(have)} selected from key {key!r}", wrong_name
     else:
         source = f"its own {len(have)} ({kind} {key!r} not used)"
         problem = f"{name} has an entry, but the benchmark replaced it with shapes of its own"

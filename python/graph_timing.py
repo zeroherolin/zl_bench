@@ -42,6 +42,11 @@ _MAX_CALLS_ENV = "GRAPH_MAX_CALLS"
 DEFAULT_MAX_CALLS = 1000
 MIN_SAFE_CALLS = 250  # smaller graphs read 1 us kernels too fast (graph_plan)
 N_SAMPLES = 10  # graph replays per measurement, as in do_bench_cudagraph
+# Operators whose captured graph replay crashes the process (or is otherwise
+# unusable) under the installed runtime; time them with plain do_bench.
+_NO_GRAPH_OPS = {
+    "cudnn_ctc_loss": "cuDNN CTC graph replay segfaults on CUDA 13/torch 2.11",
+}
 
 
 def _backend():
@@ -368,6 +373,15 @@ def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
     # shared memory for the GPU, a failed compile); falling back would run each of
     # them once more for the same error, and mark it as a measurement that could not
     # be captured.
+    if op in _NO_GRAPH_OPS:
+        from term_style import YELLOW, paint
+        print(
+            paint(f"BENCHMARK_DIRECT_NO_GRAPH op={op} phase=unsupported "
+                  f"reason={_NO_GRAPH_OPS[op]}", YELLOW),
+            flush=True,
+        )
+        return _ORIGINAL_DO_BENCH(fn, warmup=warmup, rep=rep, grad_to_none=grad_to_none,
+                                  quantiles=quantiles, return_mode=return_mode)
     _warmup_before_capture(fn, warmup, grad_to_none)
     phase = "host_sync"  # which step rejected the graph, for the fallback marker
     failure = None

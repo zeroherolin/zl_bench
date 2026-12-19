@@ -83,6 +83,29 @@ def _paint(enabled: bool, code: str, text: str) -> str:
     return f"\x1b[{code}m{text}\x1b[0m" if enabled else text
 
 
+def _mode_args(bench_mode: str) -> list:
+    """Upstream defaults to kernel. Leave the option out for kernel runs so a
+    benchmark that requires operator timing can select it itself (e.g.
+    triton_ihc_pre checks whether --mode was passed explicitly)."""
+    return [] if bench_mode == "kernel" else ["--mode", bench_mode]
+
+
+# Ops whose benchmark needs an NVIDIA baseline record through --base-data when
+# the installed vLLM has no compatible native entry. The record ships with the
+# checkout; MetaX already selects the same file automatically.
+_BASELINE_ARGS = {
+    "mamba_mixer2": ("benchmark", "base_data", "mamba_mixer2_h100.json"),
+}
+
+
+def _baseline_args(flaggems_dir: Path, op: str) -> list:
+    rel = _BASELINE_ARGS.get(op)
+    if not rel:
+        return []
+    baseline = flaggems_dir.joinpath(*rel)
+    return ["--base-data", str(baseline)] if baseline.is_file() else []
+
+
 def main() -> int:
     op = os.environ.get("OP", "mm")
     op_file = os.environ.get("OP_FILE", "mm")
@@ -246,7 +269,8 @@ def main() -> int:
             cmd += ["-p", plugin]
         if color:
             cmd.append("--color=yes")
-        cmd += ["--shape_file", shape_file, "--level", "core", "--mode", bench_mode, *dtype_args]
+        cmd += ["--shape_file", shape_file, "--level", "core",
+                *_mode_args(bench_mode), *_baseline_args(flaggems_dir, op), *dtype_args]
 
         status = 0
         proc = None

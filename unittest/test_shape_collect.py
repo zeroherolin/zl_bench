@@ -55,6 +55,86 @@ def test_collect_repo_reads_hardcoded_and_inline_shapes(tmp_path):
     assert sc.pick_single_shape(shapes.op_shapes["hard"]) == [16, 16]
 
 
+def test_collect_repo_reads_yaml_dict_and_constructor_shapes(tmp_path):
+    bench = tmp_path / "benchmark"
+    bench.mkdir(parents=True)
+    (bench / "core_shapes.yaml").write_text(
+        "cfg_shapes:\n  shapes:\n  - [2, 3]\n  - [4, 5]\n")
+    (bench / "test_sample.py").write_text(textwrap.dedent('''
+        import os
+        import yaml
+
+        SHAPE_FILE = os.path.join(os.path.dirname(__file__), "core_shapes.yaml")
+        with open(SHAPE_FILE) as f:
+            _cfg = yaml.safe_load(f)
+        CONFIG_SHAPES = [(tuple(s), 2) for s in _cfg["cfg_shapes"]["shapes"]]
+
+        class ConfigBenchmark(Benchmark):
+            def set_shapes(self, shape_file_path=None):
+                self.shapes = CONFIG_SHAPES
+
+            def get_input_iter(self, dtype):
+                for shape in self.shapes:
+                    yield shape
+
+        class CustomBenchmark(Benchmark):
+            def __init__(self, custom_shapes=None):
+                self._custom = custom_shapes
+
+            def set_shapes(self, shape_file_path=None):
+                self.shapes = self._custom
+
+            def get_input_iter(self, dtype):
+                for shape in self.shapes:
+                    yield shape
+
+        class NoopBenchmark(Benchmark):
+            def set_shapes(self, *args, **kwargs):
+                pass
+
+            def get_input_iter(self, dtype):
+                for shape in self.shapes:
+                    yield shape
+
+        def test_config():
+            ConfigBenchmark(op_name="config_op", torch_op=None, dtypes=[]).run()
+
+        def test_custom():
+            custom_shapes = [(4, 5), (6, 7)]
+            bench = CustomBenchmark(op_name="custom_op", torch_op=None, dtypes=[],
+                                    custom_shapes=custom_shapes)
+            bench.run()
+
+        def test_noop():
+            bench = NoopBenchmark(op_name="noop_op", torch_op=None, dtypes=[])
+            bench.shapes = [(8, 8)]
+            bench.run()
+    '''))
+    shapes = sc.collect_repo("main", tmp_path)
+    assert shapes.op_shapes["config_op"] == [[[2, 3], 2], [[4, 5], 2]]
+    assert shapes.op_shapes["custom_op"] == [[4, 5], [6, 7]]
+    assert shapes.op_shapes["noop_op"] == [[8, 8]]
+
+
+def test_dict_shape_binding_is_preserved(tmp_path):
+    bench = tmp_path / "benchmark"
+    bench.mkdir(parents=True)
+    (bench / "test_dict.py").write_text(textwrap.dedent('''
+        class DictBenchmark(Benchmark):
+            def set_shapes(self, shape_file_path=None):
+                self.shapes = [{"format": "bf16", "tokens": 1}]
+
+            def get_input_iter(self, dtype):
+                for shape in self.shapes:
+                    yield shape
+
+        def test_dict():
+            DictBenchmark(op_name="dict_op", torch_op=None, dtypes=[]).run()
+    '''))
+    shapes = sc.collect_repo("main", tmp_path)
+    assert shapes.op_shapes["dict_op"] == [{"format": "bf16", "tokens": 1}]
+
+
 def test_refresh_uses_collected_repo_shapes(tmp_path):
     repo = _mini_repo(tmp_path)
     out_path = tmp_path / "set.yaml"

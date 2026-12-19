@@ -31,9 +31,6 @@ AdaptiveAvgPool3dBenchmark:
 AdaptiveAvgPool3dOutBenchmark:
   shapes:
   - [2, 64, 32, 32, 32]
-AdaptiveMaxPool1dBenchmark:
-  shapes:
-  - [4096, 4096]
 AdaptiveMaxPool2dBackwardBenchmark:
   shapes:
   - [4, 3, 32, 32, 7, 7]
@@ -45,20 +42,9 @@ AdaptiveMaxPool3dBackwardBenchmark:
   - [1, 1, 32, 32, 32]
 AdaptiveMaxPool3dBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [32, 512, 8, 8, 8]
+    - [4, 4, 4]
 AddBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-AddmmVectorBiasBenchmark:
-  shapes:
-  - [4096, 4096]
-AddmvBenchmark:
-  shapes:
-  - [4096, 4096]
-AddrBenchmark:
-  shapes:
-  - [4096, 4096]
-AddrInplaceBenchmark:
   shapes:
   - [4096, 4096]
 AdjointBenchmark:
@@ -82,6 +68,9 @@ AminmaxOutBenchmark:
 AmpForeachNonFiniteCheckAndUnscaleBenchmark:
   shapes:
   - [4096, 4096]
+AmpUpdateScaleBenchmark:
+  shapes:
+  - [1]
 AngleBackwardBenchmark:
   shapes:
   - [4096, 4096]
@@ -108,18 +97,15 @@ AsStridedCopyOutBenchmark:
     - [64, 64]
     - [64, 1]
     - 0
-AsStridedScatterBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 AsStridedScatterBenchmark:
   shapes:
   - [64, 64, 130, 2, 5, 8322]
 AscendMmW8A8Int8Benchmark:
   shapes:
-  - [4096, 4096]
+  - [2, 384, 384, 384]
 AscendTopKFp8W8A16Benchmark:
   shapes:
-  - [64, 4096, 64]
+  - [32, 8192, 64]
 AssertAsyncBenchmark:
   shapes:
   - []
@@ -147,9 +133,6 @@ AvgPool3dBenchmark:
 Backward20OutBenchmark:
   shapes:
   - [16777216]
-BackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 BaddbmmBenchmark:
   shapes:
   - [4096, 4096]
@@ -183,6 +166,8 @@ BenchmarkFakeQuantizePerTensorAffine:
 BenchmarkFakeQuantizePerTensorAffineCachemask:
   shapes:
   - [4096, 4096]
+BenchmarkResult:
+  shapes: [dims]
 BesselJ0Benchmark:
   shapes:
   - [4096, 4096]
@@ -236,13 +221,37 @@ CColIndicesCopyOutBenchmark:
     - [64, 128]
 CacheFlashBenchmark:
   shapes:
-  - [4096, 4096]
+  - [17, 3, 80, 7, flash, 13, random, fp8]
+CanCastBenchmark:
+  shapes:
+  - []
 CartesianProdBenchmark:
   shapes:
   - [4, 512, 8, 256]
-CastSigmoidBenchmark:
+CastByteBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16777216]
+CastCharBenchmark:
+  shapes:
+  - [16777216]
+CastDoubleBenchmark:
+  shapes:
+  - [16777216]
+CastFloatBenchmark:
+  shapes:
+  - [16777216]
+CastHalfBenchmark:
+  shapes:
+  - [16777216]
+CastIntBenchmark:
+  shapes:
+  - [16777216]
+CastLongBenchmark:
+  shapes:
+  - [16777216]
+CastShortBenchmark:
+  shapes:
+  - [16777216]
 CatBenchmark:
   shapes:
   - [4096, 4096]
@@ -277,9 +286,6 @@ ChainMatmulOutBenchmark:
   shapes:
   - - [1024, 1024]
     - [1024, 1024]
-ChannelInt8BmmBenchmark:
-  shapes:
-  - [4096, 4096]
 ChannelShuffleBenchmark:
   shapes:
   - - [4, 16, 8, 8]
@@ -348,9 +354,6 @@ ChunkGatedDeltaRuleFwdIntraNpuFusedBenchmark:
 ChunkKDABenchmark:
   shapes:
   - [8192, 96, 128]
-ChunkKDAFusedGateBenchmark:
-  shapes:
-  - [4096, 4096]
 ChunkScaledDotKktFwd950dtBenchmark:
   shapes: [bt64]
 CoalesceBenchmark:
@@ -482,7 +485,7 @@ ConvDepthwise2DBenchmark:
   - [4, 256, 28, 28, 3, 3, 1, 1, 2]
 ConvDepthwise2dBackwardBenchmark:
   shapes:
-  - [4096, 4096]
+  - [8, 32, 64, 64, 3, 3, 1, 1]
 ConvDepthwise3DBenchmark:
   shapes:
   - [1, 32, 16, 32, 32, 3, 3, 3, 1, 1, 1]
@@ -555,12 +558,6 @@ CopyFromAndResizeBenchmark:
 CopyFromAndResizeOutBenchmark:
   shapes:
   - [4096, 4096]
-CopyFunctionalBenchmark:
-  shapes:
-  - [4096, 4096]
-CopyInplaceBenchmark:
-  shapes:
-  - [4096, 4096]
 CopySparseToSparseBenchmark:
   shapes:
   - [1048576]
@@ -576,9 +573,6 @@ CovBenchmark:
 CpGatherIndexerKQuantCacheBenchmark:
   shapes:
   - [4, 256, 16, 128, 128]
-CrossAttentionBenchmark:
-  shapes:
-  - [4096, 4096]
 CrossBenchmark:
   shapes:
   - - [262144, 3, 4]
@@ -631,9 +625,6 @@ CudnnAffineGridBenchmark:
 CudnnAffineGridOutBenchmark:
   shapes:
   - [16, 256, 256, 3]
-CudnnAttentionBackwardBenchmark:
-  shapes:
-  - [2, 16, 4096, 128, false, false]
 CudnnAttentionForwardBenchmark:
   shapes:
   - [2, 16, 4096, 128, false, false]
@@ -711,13 +702,10 @@ CudnnRnnFlattenWeightOutBenchmark:
   - [1024, 1024, 2]
 CumulativeBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 CutlassScaledMMBenchmark:
   shapes:
   - [1, 16384, 1024]
-DecodeBenchmark:
-  shapes:
-  - [64, 128, 32, padded, true, mixed]
 DeepGemmFP8OProjBenchmark:
   shapes:
   - [4096, 4096]
@@ -847,12 +835,6 @@ EmbeddingRenormBenchmark:
 EmbeddingSparseBackwardBenchmark:
   shapes:
   - [32, 2048, 128, 8192]
-EmbeddingSpmdmBenchmark:
-  shapes:
-  - [4096, 4096]
-EmbeddingSpmdmGradBenchmark:
-  shapes:
-  - [4096, 4096]
 EmptyAffineQuantizedBenchmark:
   shapes:
   - [16, 128, 64, 60]
@@ -869,6 +851,9 @@ EuclideanDistBenchmark:
   shapes:
   - - [128, 256]
     - [128, 256]
+ExpandPoolsBenchmark:
+  shapes:
+  - {G: 512, P: 4, R: 1, row_padding: 0, tail: one}
 FFTBenchmark:
   shapes:
   - [4096, 1024]
@@ -919,10 +904,7 @@ FillMemEffDropoutMaskBenchmark:
   - [4, 8, 1024, 512]
 FlashAttentionBackwardBenchmark:
   shapes:
-  - [4096, 4096]
-FlashAttentionBackwardNativeFamilyBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [4, 16, 1024, 1024, 64, false]
 FlashAttentionForwardBenchmark:
   shapes:
   - [1, 4, 1, 1, 1024, 128, false, 0.0, false, null, null, false]
@@ -940,9 +922,6 @@ FlashAttnVarlenBenchmark:
 FlashAttnVarlenFuncW8A8FP8Benchmark:
   shapes:
   - [1, 8192, 16, 128, false]
-FlashAttnVarlenInt8Benchmark:
-  shapes:
-  - [4096, 4096]
 FlashAttnVarlenOptInitBenchmark:
   shapes:
   - - [0, 1, 2, 72]
@@ -960,9 +939,6 @@ FlashMLABenchmark:
 FlashMLAWithKVCacheBenchmark:
   shapes:
   - [1, 2048, 64, 512, true, true]
-FlashMLAWithKVCacheW8A8Benchmark:
-  shapes:
-  - [4096, 4096]
 FlattenDenseTensorsBenchmark:
   shapes:
   - - [4, 1024, 1024]
@@ -977,9 +953,6 @@ FloatPowerBenchmark:
   shapes:
   - [2048, 2048]
 FminBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-FmodBackwardBenchmark:
   shapes:
   - [4096, 4096]
 ForeachOpsBenchmark:
@@ -999,7 +972,7 @@ ForeachUnaryListLengthBenchmark:
   - [65536]
 ForwardBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 Fp8Fp4PagedMqaLogitsBenchmark:
   shapes:
   - [256, 2, 8192, false]
@@ -1030,9 +1003,9 @@ FusedAddRmsNormBenchmark:
 FusedBenchmark:
   shapes:
   - [64, 16, 8, 4, 4, 8, 32, packed, null, 576, 8]
-FusedDeepseekV4KVRopeInsertBenchmark:
+FusedDeepseekV4QnormRopeKVRopeFullCacheFp8InsertBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 64, 4096, 1.0e-06]
 FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark:
   shapes:
   - [1, 64, 1, 64, 4096, 1.0e-06]
@@ -1055,13 +1028,10 @@ FusedGRUCellOutBenchmark:
   - [1024, 2048]
 FusedGateBenchmark:
   shapes:
-  - [4096, 4096]
-FusedIndexerKNormBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 FusedIndexerQRopeQuantBenchmark:
   shapes:
-  - [10000, 256]
+  - [1, 8, false]
 FusedInvRopeFP8QuantBenchmark:
   shapes:
   - [4096, 64, 8, true]
@@ -1083,6 +1053,9 @@ FusedMarlinMoEW8A16FP8Benchmark:
 FusedMarlinMoEW8A16INT8Benchmark:
   shapes:
   - [1, 8, 4096, 14336, 2]
+FusedMlaKvConcatBenchmark:
+  shapes:
+  - [42, 128, 64, 1, 1]
 FusedMoEBenchmark:
   shapes:
   - [1, 8, 4096, 14336, 2]
@@ -1114,18 +1087,18 @@ FusedMovingAvgObsFakeQuantBenchmark:
 FusedMovingAvgObsFqBenchmark:
   shapes:
   - [4096, 4096]
-FusedNormRopeBenchmark:
-  shapes:
-  - [4096, 4096]
-FusedNormRopeMetaxBenchmark:
-  shapes:
-  - [4096, 4096]
-FusedNormRopeTheadBenchmark:
-  shapes:
-  - [4096, 4096]
 FusedQBenchmark:
   shapes:
   - [1, 16, 512, 64, 32, 128]
+FusedQCuTeDSLBenchmark:
+  shapes:
+  - [1024, 16, 16, 64, 1, 1, 1]
+FusedQKNormRoPEBenchmark:
+  shapes:
+  - [4, 16, 4, 4, 128, 128, 1]
+FusedQKRMSNormRoPEGateBenchmark:
+  shapes:
+  - [4, 24, 4, 256, 64]
 FusedQKVRMSNormBenchmark:
   shapes:
   - [1, 1536, 512]
@@ -1139,9 +1112,6 @@ FusedRecurrentGatedDeltaRuleBenchmark:
 FusedRecurrentKDABenchmark:
   shapes:
   - [decode1]
-FusedSaveCompressNormBenchmark:
-  shapes:
-  - [4096, 4096]
 FusedSgdBenchmark:
   shapes:
   - [4096, 4096]
@@ -1175,6 +1145,9 @@ GateSigmoidMulBenchmark:
 GatherBlockQuantizedBenchmark:
   shapes:
   - [16384]
+GatherDraftSampledBenchmark:
+  shapes:
+  - [512, 7, dense, decode, device, 4096]
 GatherSparseBackwardBenchmark:
   shapes:
   - [4096, 4096]
@@ -1265,9 +1238,6 @@ GroupedGemmaRmsnormBenchmark:
 GroupedMatmulBenchmark:
   shapes:
   - [1024, 4096, 1024, 32, 1]
-GroupedMmBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 GroupedTopKBenchmark:
   shapes:
   - [256, 256, 8, 4, 8]
@@ -1277,9 +1247,6 @@ GroupedTopKGenericBenchmark:
 GroupedTopKPaddingBenchmark:
   shapes:
   - [128, 256, 8, 4, 8]
-GroupmmBenchmark:
-  shapes:
-  - [4096, 4096]
 HBenchmark:
   shapes:
   - [16384, 32]
@@ -1289,9 +1256,6 @@ HCCombineNormBenchmark:
 HCDownSiluBenchmark:
   shapes:
   - [1, 2040, 44, 29, 3, dense]
-HCExpandBenchmark:
-  shapes:
-  - [4096, 4096]
 HCGateMixBenchmark:
   shapes:
   - [4096, 4096]
@@ -1313,24 +1277,9 @@ HadamardMNBenchmark:
 HardshrinkBackwardBenchmark:
   shapes:
   - [4096, 4096]
-HardsigmoidBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-HardswishBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-HardtanhBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 HasSameStorageNumelBenchmark:
   shapes:
   - [1048576]
-HeavisideBenchmark:
-  shapes:
-  - [4096, 4096]
-HistogramddBenchmark:
-  shapes:
-  - [4096, 4096]
 HspmmBenchmark:
   shapes:
   - [4096, 4096]
@@ -1341,19 +1290,13 @@ HygonLightningIndexerBenchmark:
   shapes: [R1]
 HygonMegaMoEBenchmark:
   shapes:
-  - [4096, 4096]
-HypotBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1, 2048, 512, 256, 8, 2]
 IHCPostBenchmark:
   shapes:
   - [1024, 6144]
 INT8EinsumBenchmark:
   shapes:
-  - [4096, 4096]
-IgammacBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1, 8, 4096, 1024]
 Im2colBackwardBenchmark:
   shapes:
   - [4, 32, 128, 128]
@@ -1392,6 +1335,10 @@ IndexPutAccTrueBenchmark:
       - [64]
     - [64]
     - false
+IndexPutBackwardBenchmark:
+  shapes:
+  - - [1024, 64]
+    - 0
 IndexPutImplBackwardBenchmark:
   shapes:
   - - [1024, 1024]
@@ -1439,7 +1386,7 @@ InplaceFusedExpertsBenchmark:
   - [1, 8, 4096, 14336, 2]
 InsertContextKVBenchmark:
   shapes:
-  - [4096, 4096]
+  - {block_size: 64, format: bf16, tokens: 1}
 Int8StateGdnBenchmark:
   shapes:
   - [1, 8192, 32, 128]
@@ -1470,7 +1417,10 @@ KDARecoverSSMVerifyBenchmark:
   - [k3_tp8_mtp1_bs32]
 KVConcatBenchmark:
   shapes:
-  - [4096, 4096]
+  - {H: 128, T: 0, layout: packed}
+KdaBenchmark:
+  shapes:
+  - [1, 64, 8, 64, 64]
 KdaConvGatherBenchmark:
   shapes:
   - [8256, 1, 6, 1536]
@@ -1523,25 +1473,19 @@ LayernormBenchmark:
     - 1e-05
 LdexpBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16777216]
 LdexpInplaceBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16777216]
 LdlFactorBenchmark:
   shapes:
   - [64, 64]
 LeakyReluBackwardBenchmark:
   shapes:
   - [4096, 4096]
-LerpBenchmark:
-  shapes:
-  - [4096, 4096]
 LightingIndexerBenchmark:
   shapes:
   - [1024, 2048, 16, 64]
-LightningIndexerBenchmark:
-  shapes:
-  - [4096, 4096]
 LinalgCholeskyExBenchmark:
   shapes:
   - - [2, 3]
@@ -1566,6 +1510,9 @@ LinalgDetBenchmark:
 LinalgEigBenchmark:
   shapes:
   - [64, 64]
+LinalgEighBackwardBenchmark:
+  shapes:
+  - [96, 96]
 LinalgEighBenchmark:
   shapes:
   - [96, 96]
@@ -1653,7 +1600,13 @@ LinalgPolarOutBenchmark:
 LinalgPowsumBenchmark:
   shapes:
   - [64, 512, 256]
+LinalgQRBackwardBenchmark:
+  shapes:
+  - [4096, 4096]
 LinalgSolveBenchmark:
+  shapes:
+  - [16, 16, 4]
+LinalgSolveExBenchmark:
   shapes:
   - [16, 16, 4]
 LinalgSvdBackwardBenchmark:
@@ -1705,12 +1658,6 @@ LoraExpandBenchmark:
 LoraShrinkBenchmark:
   shapes:
   - [32, 4096, 16, 1, 8]
-LowLatencyGemmBenchmark:
-  shapes:
-  - [4096, 4096]
-LowLatencyGemmResidualBenchmark:
-  shapes:
-  - [4096, 4096]
 LshiftBenchmark:
   shapes:
   - [16, 512, 256]
@@ -1762,9 +1709,6 @@ MHCSplitSinkhornBenchmark:
 MTBenchmark:
   shapes:
   - [4096, 4096]
-MThreadsLowLatencyGemmBenchmark:
-  shapes:
-  - [4096, 4096]
 MakeDualBenchmark:
   shapes:
   - [1048576]
@@ -1781,9 +1725,6 @@ MakePerTensorQuantizedTensorBenchmark:
   shapes:
   - [4096, 4096]
 MakePerTensorQuantizedTensorOutBenchmark:
-  shapes:
-  - [4096, 4096]
-MambaMixer2Benchmark:
   shapes:
   - [4096, 4096]
 MambaMixerBenchmark:
@@ -1813,18 +1754,9 @@ MatMulAddBenchmark:
 MatmulBackwardBenchmark:
   shapes:
   - [512, 512, 512]
-MatmulBiasActivationBenchmark:
-  shapes:
-  - [4096, 4096]
 MatmulPersistentBenchmark:
   shapes:
   - [2, 64, 16, 3, 4, 16, 32]
-MatrixExpBackwardBenchmark:
-  shapes:
-  - [512, 512]
-MatrixExpBenchmark:
-  shapes:
-  - [256, 64, 64]
 MatrixExpOutBenchmark:
   shapes:
   - [256, 64, 64]
@@ -1835,9 +1767,6 @@ MatrixNormBenchmark:
   shapes:
   - [4096, 4096]
 MatrixNormOutBenchmark:
-  shapes:
-  - [4096, 4096]
-MatrixPowerBenchmark:
   shapes:
   - [4096, 4096]
 MatrixRankBenchmark:
@@ -1858,15 +1787,12 @@ MatrixSqrthBenchmark:
 MatrixSqrthOutBenchmark:
   shapes:
   - [256, 256]
-MaxPool1dBenchmark:
-  shapes:
-  - [128, 512, 128]
 MaxPool2dBenchmark:
   shapes:
   - [16, 64, 56, 56]
 MaxPool2dCaseBenchmark:
   shapes:
-  - [16, 64, 56, 56]
+  - [4096, 4096]
 MaxPool3DWithIndicesBenchmark:
   shapes:
   - [8, 64, 8, 28, 28]
@@ -1885,36 +1811,18 @@ MaxUnpool3dBenchmark:
 MaximumBenchmark:
   shapes:
   - [4096, 4096]
-MedianDimBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-MedianNoDimBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-MedianNoDimBenchmark:
-  shapes:
-  - [4096, 4096]
-MedianReductionBenchmark:
-  shapes:
-  - [4096, 4096]
 MegaMHCBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16384]
 MegaMoEBenchmark:
   shapes:
-  - [4096, 4096]
-MegaPreAttentionBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1, 2048, 512, 256, 8, 8]
 MetaXExtendedTopKBenchmark:
   shapes:
   - [4096, 512, 8]
 MetaXLinearPolicyBenchmark:
   shapes:
   - [1, 4096, 1024, false]
-MetaxLowLatencyGemmBenchmark:
-  shapes:
-  - [4096, 4096]
 MhBenchmark:
   shapes:
   - [4096, 4096]
@@ -1948,30 +1856,18 @@ MkldnnReorderConv2dWeightOutBenchmark:
 MkldnnRnnLayerBenchmark:
   shapes:
   - [64, 16, 128]
-MmSelfTransposeBenchmark:
-  shapes:
-  - [4096, 4096]
 MmW8A8Fp8Benchmark:
   shapes:
-  - [4096, 4096]
-MoEPermuteBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1, 64, 64, 4096]
 MoEUnpermuteBenchmark:
   shapes:
-  - [4096, 4096]
-MoEUnpermuteSweepBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [1024, 4096, 1, 1]
 ModeBenchmark:
   shapes:
   - [4096, 4096]
 MoeAlignBlockSizeBenchmark:
   shapes:
   - [32, 16]
-MoeLoadBalanceLossBenchmark:
-  shapes:
-  - [4096, 4096]
 MoeSumBenchmark:
   shapes:
   - [512, 6, 4096]
@@ -2000,12 +1896,9 @@ MulBenchmark:
   shapes:
   - - [2048, 2048]
     - [2048, 2048]
-MultilabelMarginLossBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 MultilabelMarginLossBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1024, 1024]
 MultinomialBenchmark:
   shapes:
   - [1000, 4096]
@@ -2139,15 +2032,12 @@ NewZerosOutBenchmark:
 NewZerosWithSameFeatureMetaBenchmark:
   shapes:
   - [1048576]
-NllLoss2dBenchmark:
-  shapes:
-  - [4096, 4096]
 NllLoss2dCombinedBenchmark:
   shapes:
   - [8, 19, 256, 256]
 NnpackSpatialConvolutionBenchmark:
   shapes:
-  - [1, 1, 10000, 256]
+  - [8, 32, 28, 28]
 NnzBenchmark:
   shapes:
   - [16384, 1024]
@@ -2167,16 +2057,10 @@ NuclearNormBenchmark:
 NumpyTBenchmark:
   shapes:
   - [4096, 4096]
-OperatorBenchmark:
-  shapes:
-  - [4096, 4096]
 OrgqrBenchmark:
   shapes:
   - [128, 128]
 OrmqrBenchmark:
-  shapes:
-  - [4096, 4096]
-OuterBenchmark:
   shapes:
   - [4096, 4096]
 OutplaceFusedExpertsBenchmark:
@@ -2215,9 +2099,6 @@ PackSeqINT8Benchmark:
     - 64
     - 5
     - [64, 128, 64, 128, 128]
-PackedDecodeBenchmark:
-  shapes:
-  - [4096, 4096]
 PadCircularBenchmark:
   shapes:
   - - [256, 128, 128]
@@ -2283,44 +2164,26 @@ PagedScatterBenchmark:
 PairwiseDistanceBenchmark:
   shapes:
   - [4096, 4096]
-ParallelAddmvBenchmark:
-  shapes:
-  - [4096, 4096]
-ParallelAddrBenchmark:
-  shapes:
-  - [4096, 4096]
-ParallelBaddbmmBenchmark:
-  shapes:
-  - [4096, 4096]
-ParallelBlasBenchmark:
-  shapes:
-  - [4096, 4096]
-ParallelChannelInt8BmmBenchmark:
-  shapes:
-  - [4096, 4096]
 ParallelFlashmlaSparseBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16, 64, 512, 66048, 1, 128, 512, false, false, 6]
 ParallelINT8EinsumBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 8, 4096, 1024]
 ParallelMmW8A8Fp8Benchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 64, 4096]
 ParallelMmW8A8Int8Benchmark:
   shapes:
-  - [4096, 4096]
+  - [2, 384, 384, 384]
 ParallelMmW8A8Int8THeadBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 64, 4096]
 ParallelMulBenchmark:
   shapes:
   - - broadcast
     - [4108, 1]
     - [4108, 2048]
-ParallelMvAndOuterBenchmark:
-  shapes:
-  - [4096, 4096]
 ParallelNSABenchmark:
   shapes:
   - [1, 16384, 4, 64, 64]
@@ -2329,19 +2192,16 @@ ParallelNSACompressionBenchmark:
   - [1, 16384, 4, 64, 64]
 ParallelRouterGemmBenchmark:
   shapes:
-  - [1, 8, 256, 7168]
+  - [1, 64, 64, 4096]
 ParallelSparseAttentionBenchmark:
   shapes:
   - [16, 1, 136, 136, 8, 512]
-ParallelVdotBenchmark:
-  shapes:
-  - [4096, 4096]
 ParallelW8A8BlockFP8DeepGemmBenchmark:
   shapes:
-  - [128, 256, 512]
+  - [384, 384, 384]
 ParallelW8A8BlockMatmulBenchmark:
   shapes:
-  - [128, 256, 512]
+  - [384, 384, 384]
 PdistBackwardBenchmark:
   shapes:
   - [128, 256]
@@ -2378,16 +2238,20 @@ PinverseBenchmark:
   - [1024, 2]
 PixelShuffleBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [8, 36, 64, 64]
+    - 3
 PixelShuffleOutBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [8, 36, 64, 64]
+    - 3
 PixelUnshuffleBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [4, 16, 64, 48]
+    - 4
 PixelUnshuffleOutBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [4, 16, 64, 48]
+    - 4
 PoissonNllLossBenchmark:
   shapes:
   - [4096, 4096]
@@ -2395,12 +2259,6 @@ PostLayerNormResidualBenchmark:
   shapes:
   - - [2048, 512]
     - [512]
-PrefillBenchmark:
-  shapes:
-  - [256, 96, 16, qkv_gate, false, all]
-PreluBenchmark:
-  shapes:
-  - [4096, 4096]
 PrivateStackBenchmark:
   shapes:
   - [4096, 4096]
@@ -2416,21 +2274,18 @@ PutBenchmark:
 PutOutBenchmark:
   shapes:
   - [4096, 4096]
-QRGenericBenchmark:
-  shapes:
-  - [4096, 4096]
-QSASparsePagedAttentionBenchmark:
-  shapes:
-  - [4096, 4096]
 QsaCompressGroupsWithRatioBenchmark:
   shapes:
   - [16384, 8]
 QsaPrepareBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [260, 259, 138]
+    - [1, 1, 37]
+    - [8, 8, 8]
+    - {}
 QsaSelectPagedDecodeAscendBenchmark:
   shapes:
-  - [4096, 4096]
+  - [512, 2712]
 QsaSelectPagedDecodeBenchmark:
   shapes:
   - [512, 2712]
@@ -2447,14 +2302,11 @@ QuantileBenchmark:
   - [4096, 4096]
 QuantizeAndInsertKCacheBenchmark:
   shapes:
-  - [4096, 4096]
+  - {block_size: 16, n: 1, random: false}
 QuantizePerChannelBenchmark:
   shapes:
   - [4096, 4096]
 QuantizePerChannelOutBenchmark:
-  shapes:
-  - [4096, 4096]
-QuantizedBatchNormBenchmark:
   shapes:
   - [4096, 4096]
 QuantizedGruBenchmark:
@@ -2551,9 +2403,6 @@ RemoveBatchDimBenchmark:
   - - [1, 1024, 1024]
     - 5
     - 1
-RenormBenchmark:
-  shapes:
-  - [512, 8192]
 RepeatBenchmark:
   shapes:
   - [4096, 4096]
@@ -2626,6 +2475,9 @@ RmsNormW8A16FP8Benchmark:
 RnnReluBenchmark:
   shapes:
   - [64, 16, 128]
+RnnTanhBenchmark:
+  shapes:
+  - [64, 16, 128]
 RopeBenchmark:
   shapes:
   - [512]
@@ -2636,9 +2488,6 @@ RowIndicesCopyBenchmark:
   shapes:
   - [256, 256, 1024]
 RowStackBenchmark:
-  shapes:
-  - [4096, 4096]
-RowwisePruneBenchmark:
   shapes:
   - [4096, 4096]
 RreluTrainBenchmark:
@@ -2674,15 +2523,15 @@ SDPABackwardBenchmark:
 STFTBenchmark:
   shapes:
   - [2, 4096]
-SafeSoftmaxBenchmark:
-  shapes:
-  - [4096, 4096]
 SampleDirichletBenchmark:
   shapes:
   - [65536, 128]
 ScalarBinaryPointwiseBenchmark:
   shapes:
   - [4096, 4096]
+ScalarSpecialLog1pBenchmark:
+  shapes:
+  - []
 ScaledDotProductAttentionMathBenchmark:
   shapes:
   - [4, 8, 256, 64]
@@ -2708,6 +2557,9 @@ ScaledGroupedMMV2Benchmark:
 ScaledInt8QuantBenchmark:
   shapes:
   - [2048, 8192]
+ScaledMMBenchmark:
+  shapes:
+  - [128, 128, 128]
 ScaledMMV2Benchmark:
   shapes:
   - [128, 128, 128]
@@ -2802,9 +2654,6 @@ SiluBenchmark:
 SliceBackwardBenchmark:
   shapes:
   - [4096, 4096]
-SliceCopyBenchmark:
-  shapes:
-  - [4096, 4096]
 SlogdetBenchmark:
   shapes:
   - [32, 32]
@@ -2828,6 +2677,12 @@ SlowConvDilated2DBackwardBenchmark:
     - [2, 2]
     - [1, 1]
     - [2, 2]
+SlowConvDilated2DBenchmark:
+  shapes:
+  - [8, 4, 28, 28, 8, 3, 3, 2, 1, 2]
+SlowConvDilated2DOutBenchmark:
+  shapes:
+  - [8, 4, 28, 28, 8, 3, 3, 2, 1, 2]
 SlowConvDilated3DBackwardBenchmark:
   shapes:
   - - [1, 2, 6, 6, 6]
@@ -2904,10 +2759,7 @@ SortBenchmark:
   - [4096, 4096]
 SparseAddmmBackwardBenchmark:
   shapes:
-  - [4096, 4096]
-SparseAddmmBenchmark:
-  shapes:
-  - [4096, 4096]
+  - [2, 512, 512, 512]
 SparseAttentionBenchmark:
   shapes:
   - [16, 1, 136, 136, 8, 512]
@@ -2981,30 +2833,18 @@ SparseCsrTensorUnsafeBenchmark:
 SparseDimBenchmark:
   shapes:
   - [1048576]
-SparseLogSoftmaxBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
 SparseLogSoftmaxBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16, 128, 64, 60]
 SparseMaskBenchmark:
   shapes:
   - [4096, 4096]
 SparseMaskProjectionBenchmark:
   shapes:
-  - [4096, 4096]
+  - [16, 128, 64, 60]
 SparseMlaFwdBenchmark:
   shapes:
-  - [4096, 4096]
-SparseMmBenchmark:
-  shapes:
-  - [4096, 4096]
-SparseMmReduceImplBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-SparseMmReduceImplBenchmark:
-  shapes:
-  - [4096, 4096]
+  - {num_heads: 128, seq_len_kv: 1024, seq_len_q: 64, topk: 64}
 SparseResizeAndClearBenchmark:
   shapes:
   - - [16, 4096, 8]
@@ -3017,9 +2857,6 @@ SparseResizeBenchmark:
     - [32, 4096, 8]
     - 2
     - 1
-SparseSampledAddmmBenchmark:
-  shapes:
-  - [4096, 4096]
 SparseSemiStructuredAddmmBenchmark:
   shapes:
   - [512, 512]
@@ -3028,7 +2865,7 @@ SparseSemiStructuredApplyBenchmark:
   - [1024, 1024]
 SparseSemiStructuredApplyDenseBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1024, 1024, rowmajor]
 SparseSemiStructuredLinearBenchmark:
   shapes:
   - [256, 512]
@@ -3040,19 +2877,21 @@ SparseSemiStructuredTileBenchmark:
   - [4096, 4096]
 SparseSoftmaxBackwardDataBenchmark:
   shapes:
-  - [4096, 4096]
+  - - [16, 7, 57, 32, 29]
+    - 6
+    - 5
+    - 4
 SparseSoftmaxBenchmark:
   shapes:
-  - [4096, 4096]
-SparseSparseMatmulBenchmark:
-  shapes:
-  - [4096, 4096]
+  - - [1024, 1024]
+    - 262144
+    - 1
 SparseSumBackwardBenchmark:
   shapes:
-  - [4096, 4096]
-SparseSumBenchmark:
-  shapes:
-  - [4096, 4096]
+  - - [256]
+    - 1
+    - [0]
+    - 65536
 SpdiagsBenchmark:
   shapes:
   - [4096, 4096]
@@ -3080,9 +2919,6 @@ SpecialScaledModifiedBesselK0Benchmark:
 SpecialScaledModifiedBesselK0OutBenchmark:
   shapes:
   - [64, 512, 512]
-SpecialSoftmaxBenchmark:
-  shapes:
-  - [4096, 4096]
 SplitBenchmark:
   shapes:
   - [32, 16, 32, packed, dense, null]
@@ -3097,9 +2933,6 @@ SplitWithSizesCopyBenchmark:
   - [32, 50257]
 SpsolveBenchmark:
   shapes: [1024]
-SqueezeBenchmark:
-  shapes:
-  - [4096, 4096]
 SqueezeDimBenchmark:
   shapes:
   - [1024, 1, 1024, 1]
@@ -3145,12 +2978,6 @@ SwigluBenchmark:
 SymSizeBenchmark:
   shapes:
   - [2048, 2048]
-TCopyBenchmark:
-  shapes:
-  - [4096, 4096]
-TCopyOutBenchmark:
-  shapes:
-  - [4096, 4096]
 TensorRepeatBenchmark:
   shape_desc: (B), M, N
   shapes:
@@ -3170,10 +2997,10 @@ TensordotOutBenchmark:
 TexGluBackwardBenchmark:
   shapes:
   - [4096, 4096]
-TexGluForwardBenchmark:
+TexGluBenchmark:
   shapes:
   - [4096, 4096]
-TheadLowLatencyGemmBenchmark:
+TexGluForwardBenchmark:
   shapes:
   - [4096, 4096]
 ThinkingBudgetBenchmark:
@@ -3191,9 +3018,15 @@ ToCopyBackwardBenchmark:
 ToCopyBenchmark:
   shapes:
   - [4096, 4096]
+ToDenseBackwardBenchmark:
+  shapes:
+  - [16777216]
 ToSparseBackwardBenchmark:
   shapes:
   - [32, 64, 128]
+ToSparseSemiStructuredBenchmark:
+  shapes:
+  - [2048, 2048]
 TopKAscendBenchmark:
   shapes:
   - - [1, 8192]
@@ -3203,7 +3036,7 @@ TopKBenchmark:
   - [4096, 4096]
 TopKFp8W8A16Benchmark:
   shapes:
-  - [64, 4096, 64]
+  - [32, 8192, 64]
 TopKPerRowDecodeBenchmark:
   shapes:
   - [1, 262144, 1, 512, 262144, 1]
@@ -3216,9 +3049,6 @@ TopKSoftmaxBenchmark:
 TopKTopPBenchmark:
   shapes:
   - [128, 129280, null]
-TopKTopPMetaXBenchmark:
-  shapes:
-  - [4096, 4096]
 TopkSoftplusSqrtBenchmark:
   shapes:
   - [4096, 256, 6]
@@ -3230,7 +3060,7 @@ TrailingSlotsBenchmark:
   - [4, 512, 4096, decode]
 TransformBiasRescaleQKVBenchmark:
   shapes:
-  - [4096, 4096]
+  - [4, 1024, 8, 64]
 TransposeCopyBenchmark:
   shapes:
   - - [64, 128]
@@ -3415,9 +3245,6 @@ UpsampleBilinear2dBackwardBenchmark:
 UpsampleLanczos2dAaBackwardBenchmark:
   shapes:
   - [1, 3, 32, 48, 16, 24]
-UpsampleLanczos2dAaBackwardOutBenchmark:
-  shapes:
-  - [4096, 4096]
 UpsampleLanczosBenchmark:
   shapes:
   - [4, 64, 128, 128]
@@ -3481,9 +3308,6 @@ V2PenaltiesBenchmark:
 V2TemperatureBenchmark:
   shapes:
   - [32, 151939]
-VLLM032MoEPermuteBenchmark:
-  shapes:
-  - [4096, 4096]
 VLLM032MoEUnpermuteBenchmark:
   shapes:
   - [4096, 4096]
@@ -3513,9 +3337,6 @@ VanderBenchmark:
   shapes:
   - [512]
 VarDimBenchmark:
-  shapes:
-  - [4096, 4096]
-VdotBenchmark:
   shapes:
   - [4096, 4096]
 VecdotBenchmark:
@@ -3558,27 +3379,21 @@ WrappedLinearPrepackBenchmark:
 WrappedQuantizedLinearPrepackedBenchmark:
   shapes:
   - [64, 256, 256]
-ZeroBenchmark:
-  shapes:
-  - [4096, 4096]
 _AttentionBackwardBenchmark:
   shapes:
   - [4096, 4096]
 _CumulativeBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 _FakeQuantizeLearnablePerTensorAffineBackwardBenchmark:
-  shapes:
-  - [4096, 4096]
-_ForeachMaximumBackwardBenchmark:
   shapes:
   - [4096, 4096]
 _ForwardBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 _FusedGateBenchmark:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 _GateBenchmark:
   shapes:
   - [1, 8192, 8, 64, 64]
@@ -3600,6 +3415,12 @@ _HermiteBenchmark:
 _HermiteHeBenchmark:
   shapes:
   - [4096, 4096]
+_KdaBenchmark:
+  shapes:
+  - [1, 64, 8, 64, 64]
+_LaguerreBenchmark:
+  shapes:
+  - [1024, 1024]
 _NanmeanBenchmark:
   shapes:
   - [4096, 4096]
@@ -3621,12 +3442,6 @@ _Pad1dBenchmark:
 _Pad2dBackwardBenchmark:
   shapes:
   - [1, 64, 256, 256]
-_PpuMarlinFP8Benchmark:
-  shapes:
-  - [4096, 4096]
-_PpuMarlinMXFP4Benchmark:
-  shapes:
-  - [4096, 4096]
 _RngInclusiveBenchmark:
   shapes:
   - [4096, 4096]
@@ -3743,6 +3558,9 @@ _linalg_det:
 _linalg_slogdet:
   shapes:
   - [32, 32]
+_linalg_solve_ex:
+  shapes:
+  - [16, 16, 4]
 _linalg_svd:
   shapes:
   - [64, 64]
@@ -3873,8 +3691,8 @@ adaptive_max_pool2d_backward:
 adaptive_max_pool3d:
   shape_desc: '[input_shape, output_size]'
   shapes:
-  - - [1, 32, 16, 64, 64]
-    - [4, 64, 64]
+  - - [32, 512, 8, 8, 8]
+    - [4, 4, 4]
 adaptive_max_pool3d_backward:
   shapes:
   - [1, 1, 32, 32, 32]
@@ -4062,6 +3880,9 @@ aminmax_backward:
   shapes:
   - [64, 4096, 64]
 amp_foreach_non_finite_check_and_unscale_:
+  shapes:
+  - [4096, 4096]
+amp_update_scale_:
   shapes:
   - [4096, 4096]
 and_scalar:
@@ -4543,9 +4364,36 @@ build_flashinfer_mixed_sparse_indices:
   shape_desc: case
   shapes:
   - [swa_decode1]
+can_cast:
+  shapes:
+  - []
 cartesian_prod:
   shapes:
   - [4, 512, 8, 256]
+cast_Byte:
+  shapes:
+  - [16777216]
+cast_Char:
+  shapes:
+  - [16777216]
+cast_Double:
+  shapes:
+  - [16777216]
+cast_Float:
+  shapes:
+  - [16777216]
+cast_Half:
+  shapes:
+  - [16777216]
+cast_Int:
+  shapes:
+  - [16777216]
+cast_Long:
+  shapes:
+  - [16777216]
+cast_Short:
+  shapes:
+  - [16777216]
 cast_sigmoid:
   shape_desc: 'small: [1], [1,256]; medium: [128,256], [4096,256]; large: [1048576],
     [4096,4096]'
@@ -4701,7 +4549,7 @@ chunk_kda:
   - [1, 64, 8, 64, 64]
 chunk_kda_fwd:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 chunk_kda_fwd_h:
   shapes:
   - [16384, 32]
@@ -4711,7 +4559,7 @@ chunk_kda_fwd_intra_token_parallel:
   - [1, 32, 128]
 chunk_kda_fwd_with_cumulative_g:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 chunk_kda_scaled_dot_kkt_fwd:
   shape_desc: B, T, H, K, BT, optional packed sequence lengths
   shapes:
@@ -4722,7 +4570,7 @@ chunk_kda_with_fused_gate:
   - [1, 64, 8, 64, 64]
 chunk_kda_with_fused_gate_fwd:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 8, 64, 64]
 chunk_scaled_dot_kkt_fwd_950dt:
   shapes: [bt64]
 clamp:
@@ -4842,11 +4690,11 @@ compute_global_topk_indices_and_lens:
 compute_linear_combination:
   shape_desc: M, N, K
   shapes:
-  - [4096, 4096]
+  - [64, 64, 64]
 compute_linear_combination_out:
   shape_desc: M, N, K
   shapes:
-  - [4096, 4096]
+  - [64, 64, 64]
 compute_slot_mappings:
   shapes:
   - [16, 8192, 128]
@@ -4928,7 +4776,7 @@ conv_depthwise2d:
   - [4, 256, 28, 28, 3, 3, 1, 1, 2]
 conv_depthwise2d_backward:
   shapes:
-  - [4096, 4096]
+  - [8, 32, 64, 64, 3, 3, 1, 1]
 conv_depthwise3d:
   shapes:
   - [1, 32, 16, 32, 32, 3, 3, 3, 1, 1, 1]
@@ -5500,9 +5348,8 @@ efficientzerotensor_out:
   shapes:
   - [1048576]
 einsum:
-  shape_desc: B, M, N, K
   shapes:
-  - [4096, 4096]
+  - [1, 512, 512, 512]
 elu:
   shape_desc: (B), M, N
   shapes:
@@ -5652,6 +5499,9 @@ exp_out:
 expand_copy:
   shapes:
   - [4096, 4096]
+expand_pools_and_append_tail:
+  shapes:
+  - {G: 512, P: 4, R: 1, row_padding: 0, tail: one}
 expm1:
   shape_desc: (B), M, N
   shapes:
@@ -5805,7 +5655,7 @@ fix_:
   - [4096, 4096]
 flash_attention_backward:
   shapes:
-  - [4096, 4096]
+  - [4, 16, 1024, 1024, 64, false]
 flash_attention_forward:
   shapes:
   - [1, 4, 1, 1, 1024, 128, false, 0.0, false, null, null, false]
@@ -6052,6 +5902,9 @@ fused_deepseek_v4_kv_rope_insert:
 fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_bf16_insert:
   shapes:
   - [5, 5, 17, 16, false, all, 32]
+fused_deepseek_v4_qnorm_rope_kv_rope_full_cache_fp8_insert:
+  shapes:
+  - [1, 64, 64, 4096, 1.0e-06]
 fused_deepseek_v4_qnorm_rope_kv_rope_insert:
   shapes:
   - [4096, 128]
@@ -6072,7 +5925,7 @@ fused_indexer_k_norm:
   - [4096, 128, 16]
 fused_indexer_q_rope_quant:
   shapes:
-  - [4096, 4096]
+  - [1, 8, false]
 fused_indexer_weight_scale:
   shape_desc: tokens, heads
   shapes:
@@ -6098,16 +5951,14 @@ fused_kimi_k3_mla_key_concat_kv_cache_insert:
   - [513, 12, 32, qkv_gate, false, all]
 fused_kimi_k3_mla_kv_concat:
   shapes:
-  - [4096, 4096]
+  - {H: 128, T: 0, layout: packed}
 fused_kv_compress_norm_rope_insert_sparse_attn_cutedsl:
   shapes:
   - [64, 16, 8, 4, 4, 8, 32, packed, null, 576, 8]
 fused_marlin_moe_w4a16:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
 fused_marlin_moe_w8a16:
-  shape_desc: num_tokens, num_experts, hidden_size, intermediate_size, topk
   shapes:
   - [1, 8, 4096, 14336, 2]
 fused_minimax_m3_qknorm_rope_kv_insert:
@@ -6235,6 +6086,9 @@ gather_block_quantized:
 gather_conv_state:
   shapes:
   - [8256, 1, 6, 1536]
+gather_draft_sampled:
+  shapes:
+  - [512, 7, dense, decode, device, 4096]
 gather_kda_state:
   shapes:
   - [8256, 1, 4, 128, 128]
@@ -6369,7 +6223,6 @@ greater_scalar_out:
   shapes:
   - [4096, 4096]
 grid_sample:
-  shape_desc: M, N
   shapes:
   - [2, 32, 64, 64]
 grid_sampler:
@@ -6581,10 +6434,10 @@ histogramdd:
   - [4096, 4]
 histogramdd_from_bin_cts:
   shapes:
-  - [4096, 4096]
+  - [1000000, 1]
 histogramdd_from_bin_cts_out:
   shapes:
-  - [4096, 4096]
+  - [1000000, 1]
 histogramdd_from_bin_tensors:
   shapes:
   - [16384, 2]
@@ -6697,7 +6550,6 @@ index_fill_:
   shapes:
   - [4096, 4096]
 index_put:
-  shape_desc: input_shape, [index_tensor_shapes], values_shape, accumulate
   shapes:
   - - [1024, 1024]
     - - [1024, 1024]
@@ -6773,7 +6625,7 @@ inplace_fused_experts:
   - [1, 8, 4096, 14336, 2]
 insert_context_kv:
   shapes:
-  - [4096, 4096]
+  - {block_size: 64, format: bf16, tokens: 1}
 instance_norm:
   shape_desc: N, C, *
   shapes:
@@ -6924,10 +6776,10 @@ ldexp:
   - [4096, 4096]
 ldexp_:
   shapes:
-  - [4096, 4096]
+  - [16777216]
 ldexp_out:
   shapes:
-  - [4096, 4096]
+  - [16777216]
 le:
   shape_desc: M, N
   shapes:
@@ -7201,6 +7053,9 @@ linalg_qr:
   shape_desc: (*B), M, N
   shapes:
   - [4, 1024, 1024]
+linalg_qr_backward:
+  shapes:
+  - [4096, 4096]
 linalg_qr_out:
   shape_desc: (*B), M, N
   shapes:
@@ -7209,6 +7064,9 @@ linalg_slogdet:
   shapes:
   - [32, 32]
 linalg_solve:
+  shapes:
+  - [16, 16, 4]
+linalg_solve_ex:
   shapes:
   - [16, 16, 4]
 linalg_solve_triangular:
@@ -7601,11 +7459,11 @@ max_pool1d_with_indices:
 max_pool2d_backward:
   shape_desc: N, C, H, W
   shapes:
-  - [16, 64, 56, 56]
+  - [4096, 4096]
 max_pool2d_with_indices:
   shape_desc: N, C, H, W
   shapes:
-  - [16, 64, 56, 56]
+  - [4096, 4096]
 max_pool2d_with_indices_backward:
   shapes:
   - [16, 64, 56, 56]
@@ -7660,10 +7518,10 @@ mega_gate:
   - [qwen-35b, 4, 2048, 256, 8, softmax, 1, 1, 1.0]
 megamhc:
   shapes:
-  - [4096, 4096]
+  - [16384]
 megamoe:
   shapes:
-  - [4096, 4096]
+  - [1, 2048, 512, 256, 8, 2]
 megapreattention:
   shape_desc: global tokens, TP, hidden, Q heads, KV heads, head_dim, rotary_dim
   shapes:
@@ -7755,7 +7613,7 @@ mm_self_transpose:
   - [8192, 2048]
 mm_w8a8:
   shapes:
-  - [4096, 4096]
+  - [1, 64, 64, 4096]
 mm_w8a8_int8:
   shapes:
   - [2, 384, 384, 384]
@@ -8148,7 +8006,7 @@ nll_loss_nd_forward:
   - [32, 128, 512]
 nnpack_spatial_convolution:
   shapes:
-  - [1, 1, 4096, 4096]
+  - [8, 32, 28, 28]
 nnz:
   shapes:
   - [16384, 1024]
@@ -8225,7 +8083,7 @@ numpy_T:
 one_hot:
   shape_desc: M, N
   shapes:
-  - [4096, 4096]
+  - [64, 64]
 ones:
   shape_desc: M, N
   shapes:
@@ -8378,14 +8236,16 @@ pixel_shuffle:
   - [8, 36, 64, 64, 3]
 pixel_shuffle_out:
   shapes:
-  - [4096, 4096]
+  - - [8, 36, 64, 64]
+    - 3
 pixel_unshuffle:
   shape_desc: N, C, H, W, downscale_factor
   shapes:
   - [4, 16, 64, 48, 4]
 pixel_unshuffle_out:
   shapes:
-  - [4096, 4096]
+  - - [4, 16, 64, 48]
+    - 4
 ple_conv:
   shapes:
   - [decode, 64, 2048, 1, 4, 3]
@@ -8487,10 +8347,13 @@ qsa_compress_groups_with_ratio:
   - [16384, 250]
 qsa_prepare:
   shapes:
-  - [4096, 4096]
+  - - [260, 259, 138]
+    - [1, 1, 37]
+    - [8, 8, 8]
+    - {}
 qsa_select_paged_decode:
   shapes:
-  - [4096, 4096]
+  - [512, 2712]
 qsa_sparse_paged_attention:
   shape_desc: T, Hq, Hkv, page_size, prefill_config, requests, fp8, pages_per_req,
     pool_blocks
@@ -8823,9 +8686,15 @@ rnn_relu:
 rnn_relu_cell:
   shapes:
   - [64, 256, 256]
+rnn_tanh:
+  shapes:
+  - [64, 16, 128]
 rnn_tanh_cell:
   shapes:
   - [64, 256, 256]
+rnn_tanh_data:
+  shapes:
+  - [64, 16, 128]
 roll:
   shape_desc: M, N
   shapes:
@@ -9277,6 +9146,9 @@ slow_conv2d_backward:
 slow_conv2d_forward:
   shapes:
   - [16, 32, 16, 16, 64, 3, 1, 1]
+slow_conv_dilated2d:
+  shapes:
+  - [8, 4, 28, 28, 8, 3, 3, 2, 1, 2]
 slow_conv_dilated2d_backward:
   shapes:
   - - [1, 2, 8, 8]
@@ -9285,6 +9157,9 @@ slow_conv_dilated2d_backward:
     - [2, 2]
     - [1, 1]
     - [2, 2]
+slow_conv_dilated2d_out:
+  shapes:
+  - [8, 4, 28, 28, 8, 3, 3, 2, 1, 2]
 slow_conv_dilated3d:
   shapes:
   - [1, 32, 12, 12, 12, 64, 3, 3, 3, 1, 1]
@@ -9488,22 +9363,23 @@ sparse_flash_attention:
   - [1, 2560, 2560]
 sparse_log_softmax:
   shapes:
-  - [4096, 4096]
+  - [16, 128, 64, 60]
 sparse_log_softmax_backward:
   shapes:
-  - [4096, 4096]
+  - [16, 128, 64, 60]
 sparse_log_softmax_backward_data:
   shapes:
-  - [4096, 4096]
+  - - [4096]
+    - 8192
 sparse_mask:
   shapes:
   - [4096, 4096]
 sparse_mask_projection:
   shapes:
-  - [4096, 4096]
+  - [16, 128, 64, 60]
 sparse_mla_fwd_interface:
   shapes:
-  - [4096, 4096]
+  - {num_heads: 128, seq_len_kv: 1024, seq_len_q: 64, topk: 64}
 sparse_mm:
   shape_desc: B, M, N, K
   shapes:
@@ -9544,7 +9420,7 @@ sparse_semi_structured_apply:
   - [1024, 1024]
 sparse_semi_structured_apply_dense:
   shapes:
-  - [4096, 4096]
+  - [1024, 1024, rowmajor]
 sparse_semi_structured_linear:
   shapes:
   - [256, 512]
@@ -9556,10 +9432,15 @@ sparse_semi_structured_tile:
   - [4096, 4096]
 sparse_softmax:
   shapes:
-  - [4096, 4096]
+  - - [1024, 1024]
+    - 262144
+    - 1
 sparse_softmax_backward_data:
   shapes:
-  - [4096, 4096]
+  - - [16, 7, 57, 32, 29]
+    - 6
+    - 5
+    - 4
 sparse_sparse_matmul:
   shapes:
   - [2, 384, 384, 384]
@@ -9569,7 +9450,10 @@ sparse_sum:
   - [4096, 4096]
 sparse_sum_backward:
   shapes:
-  - [4096, 4096]
+  - - [256]
+    - 1
+    - [0]
+    - 65536
 spdiags:
   shapes:
   - [4096, 4096]
@@ -9884,7 +9768,7 @@ square_out:
   - [4096, 4096]
 squeeze:
   shapes:
-  - [4096, 4096]
+  - [1, 7, 1, 32, 1]
 squeeze_:
   shapes:
   - [1024, 1, 1024, 1]
@@ -10101,9 +9985,15 @@ to_copy_backward:
   shape_desc: M, N, K
   shapes:
   - [64, 64, 4096]
+to_dense_backward:
+  shapes:
+  - [16777216]
 to_sparse_backward:
   shapes:
   - [32, 64, 128]
+to_sparse_semi_structured:
+  shapes:
+  - [2048, 2048]
 top_k_per_row_decode:
   shape_desc: vocab_size, top_k
   shapes:
@@ -10112,9 +10002,6 @@ top_k_per_row_prefill:
   shape_desc: num_rows, vocab_size, top_k
   shapes:
   - [4, 8193, 512, 8456, 1]
-top_k_top_p:
-  shapes:
-  - [4096, 4096]
 topk:
   shape_desc: M, N
   shapes:
@@ -10147,7 +10034,7 @@ trace_backward:
   - [4096, 4096]
 transform_bias_rescale_qkv:
   shapes:
-  - [4096, 4096]
+  - [4, 1024, 8, 64]
 transpose_:
   shapes:
   - [4096, 4096]
@@ -10234,10 +10121,10 @@ triton_lighting_indexer_k_tiled_interface:
   - [1024, 2048, 16, 64]
 triton_reshape_and_cache_flash:
   shapes:
-  - [4096, 4096]
+  - [17, 3, 80, 7, flash, 13, random, fp8]
 triton_reshape_and_cache_flash_per_token_head_quant:
   shapes:
-  - [4096, 4096]
+  - [1, 8, 128, 128, 16, contiguous, linear, int8]
 triton_scaled_mm:
   shapes:
   - [33, 256, 496]
@@ -10691,18 +10578,6 @@ vllm:FusedRecurrentGatedDeltaRuleBenchmark:
   shape_desc: (T,) many lengths
   shapes:
   - [512]
-vllm:GenericBenchmark2DOnly:
-  shapes:
-  - [4096, 4096]
-vllm:GenericBenchmark4DOnly:
-  shapes:
-  - [4096, 4096]
-vllm:GenericBenchmarkExcluse1D:
-  shapes:
-  - [4096, 4096]
-vllm:GenericBenchmarkExcluse3D:
-  shapes:
-  - [4096, 4096]
 vllm:IndexPutAccFalseBenchmark:
   shapes:
   - - [1024, 1024]
@@ -10726,6 +10601,9 @@ vllm:NormBenchmark:
   shape_desc: N, C, *
   shapes:
   - [20, 6, 65536]
+vllm:ParallelRouterGemmBenchmark:
+  shapes:
+  - [2, 384, 384, 384]
 vllm:act_quant_triton:
   shapes:
   - [12027, 896]
@@ -10843,13 +10721,12 @@ vstack:
   shapes:
   - [4096, 4096]
 w8a8_block_fp8_matmul:
-  shape_desc: M, N, K
   shapes:
   - [128, 256, 512]
 w8a8_block_fp8_matmul_deepgemm:
   shape_desc: M, N, K
   shapes:
-  - [128, 256, 512]
+  - [384, 384, 384]
 w8a8_block_int8_matmul:
   shapes:
   - [128, 256, 512]
