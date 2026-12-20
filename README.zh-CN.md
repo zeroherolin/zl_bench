@@ -107,7 +107,7 @@ FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
 SHAPE_FILE=shape/all_ops_single.yaml python python/run_pytest.py               # 换一个 shape 集
 ```
 
-测量始终是单进程单设备。用平台对应的可见性变量选卡（NVIDIA/PPU 为 `CUDA_VISIBLE_DEVICES`，MetaX 为 `MACA_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`，MTT 为 `MUSA_VISIBLE_DEVICES`，Hygon 为 `HIP_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`；完整表见 `python/backends.py`）。`run.log` 开头记录后端、Triton 路径、git 版本及 `FLAGTREE_*`/`TRITON_*`/`MLIR_*` 变量。
+测量始终是单进程单设备。用平台对应的可见性变量选卡（NVIDIA/PPU 为 `CUDA_VISIBLE_DEVICES`，MetaX 为 `MACA_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`，MTT 为 `MUSA_VISIBLE_DEVICES`，Hygon 为 `HIP_VISIBLE_DEVICES` 或 `CUDA_VISIBLE_DEVICES`；完整表见 `python/backends.py`）。`run.log` 开头记录 Triton 路径、git 版本及 `FLAGTREE_*`/`TRITON_*`/`MLIR_*` 变量，插件启动行记录后端。
 
 ### 编译器 A/B 对比
 
@@ -126,7 +126,7 @@ python python/ab_compare.py runs/ab_dev -v --csv runs/ab_dev/rows.csv
 
 - B 必须设置 `REPLAY_FROM`；两侧 `USE_FLAGTUNE` 必须一致。除非设置 `SHAPE_FILE`，B 复用 A 存档的 `shapes.yaml`。
 - 对比 IR 直接 diff 两次运行的 `ir/<shape>/<kernel>/`。
-- `run.log` 标记：`AUTOTUNE_REPLAY_FALLBACK`（config 缺失或编译失败）、`BENCHMARK_DIRECT_NO_GRAPH`（普通 `do_bench` 计时，`phase=host_sync` 或 `capture`）。详见[计时](docs/design.zh-CN.md#计时)与[为什么要 replay](docs/design.zh-CN.md#为什么要-replay)。
+- `run.log` 标记：`AUTOTUNE_REPLAY_FALLBACK`（config 缺失或编译失败）、`BENCHMARK_DIRECT_NO_GRAPH`（普通 `do_bench` 计时，`phase=unsupported`、`host_sync` 或 `capture`）。详见[计时](docs/design.zh-CN.md#计时)与[为什么要 replay](docs/design.zh-CN.md#为什么要-replay)。
 - 证据弱的结果行可在新轮次复测：`ab_compare.py --recheck-list` → `ab_run.py --add-rounds 6` → `ab_compare.py --confirm <range>`（见[统计判定](docs/design.zh-CN.md#补轮与全新轮次)）。
 
 ### 编译器改动：先过门控
@@ -278,6 +278,7 @@ zl_bench/
 │   ├── batch_summary.py      批量结果汇总
 │   ├── parallel_warmup.py    并行 autotune sweep
 │   ├── seed.py               固定随机种子
+│   ├── vendor_compat.py      PPU 运行时与算子兼容修复
 │   ├── shape_override.py     权威 shape yaml
 │   ├── autotune_record.py    autotune 配置录制/回放
 │   ├── graph_timing.py       graph 捕获计时与回退

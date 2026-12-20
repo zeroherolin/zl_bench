@@ -9,11 +9,12 @@ PPU (thead) stack gaps that zl_bench bridges instead of dropping benchmarks:
   parameter list, and let FlagGems' out-variant benchmark retry its layout
   probe under ``flag_gems.use_gems()`` like its existing enflame fallback.
 - Several PPU vendor overrides (``mv``, ``renorm``, ``bmm``, ``repeat``,
-  ``index_copy`` and ``_unsafe_masked_index_put_accumulate``) call Triton
-  kernels directly and return tensors without an autograd node, while the
-  generic FlagGems implementation keeps a ``torch.autograd.Function``.  Route
-  grad-enabled calls to the generic op and keep the PPU specialization for
-  forward-only calls.
+  ``index_copy``, ``nanmedian``, ``nanmedian_dim`` and
+  ``_unsafe_masked_index_put_accumulate``) call Triton kernels directly and
+  return tensors without an autograd node, while the generic FlagGems
+  implementation keeps a ``torch.autograd.Function``.  Route grad-enabled
+  calls to the generic op and keep the PPU specialization for forward-only
+  calls.
 - PPU's ``linalg_cholesky`` specialization delegates large N to
   ``torch.linalg.cholesky_ex``, which inside ``flag_gems.use_gems()`` would
   re-enter the generic ``linalg_cholesky_ex`` kernel (N > 64 unsupported).
@@ -90,7 +91,10 @@ def _replace_config_entry(flag_gems, name: str, func) -> None:
     changed = False
     updated = []
     for entry in config:
-        if isinstance(entry, (list, tuple)) and entry and entry[0] == name:
+        if isinstance(entry, (list, tuple)) and entry and (
+            entry[0] == name
+            or (isinstance(entry[0], str) and entry[0].replace(".", "_") == name)
+        ):
             entry = (entry[0], func, *entry[2:])
             changed = True
         updated.append(entry)

@@ -1,7 +1,7 @@
 # metax-spec: MetaX-specific operator tests
 # One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
 # Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
-# MetaX-only tests (vendor-gated); hopper-common/metax-common do not contain them.
+# MetaX-only tests (vendor-gated); the common lists do not contain them.
 # perf_try_low_latency_gemm_metax_vs_base needs the external optest baseline recording
 # (FLAGGEMS_LLG_BASE_DATA, default /home/zhangbin/optest/data/op_vllm_perf_baseline.json);
 # it skips when that file is absent.

@@ -107,7 +107,7 @@ FLAGGEMS_DIR=../FlagGems-vllm OP=fused_marlin_moe_w4a16_mxfp4 \
 SHAPE_FILE=shape/all_ops_single.yaml python python/run_pytest.py               # another shape set
 ```
 
-Measurement is one process on one device. Select devices with the platform's visibility variable (`CUDA_VISIBLE_DEVICES` for NVIDIA/PPU, `MACA_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for MetaX, `MUSA_VISIBLE_DEVICES` for MTT, `HIP_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for Hygon; full table in `python/backends.py`). The top of `run.log` records the backend, Triton path, git revisions and `FLAGTREE_*`/`TRITON_*`/`MLIR_*` variables.
+Measurement is one process on one device. Select devices with the platform's visibility variable (`CUDA_VISIBLE_DEVICES` for NVIDIA/PPU, `MACA_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for MetaX, `MUSA_VISIBLE_DEVICES` for MTT, `HIP_VISIBLE_DEVICES` or `CUDA_VISIBLE_DEVICES` for Hygon; full table in `python/backends.py`). The top of `run.log` records the Triton path, git revisions and `FLAGTREE_*`/`TRITON_*`/`MLIR_*` variables; plugin startup lines record the backend.
 
 ### Compare compilers (A/B)
 
@@ -126,7 +126,7 @@ python python/ab_compare.py runs/ab_dev -v --csv runs/ab_dev/rows.csv
 
 - `REPLAY_FROM` is required for B; `USE_FLAGTUNE` must match on both sides. B reuses A's archived `shapes.yaml` unless `SHAPE_FILE` is set.
 - For IR differences, diff `ir/<shape>/<kernel>/` of the two runs.
-- Markers in `run.log`: `AUTOTUNE_REPLAY_FALLBACK` (a config was missing or failed to compile), `BENCHMARK_DIRECT_NO_GRAPH` (timed with plain `do_bench`; `phase=host_sync` or `capture`). Details: [timing](docs/design.md#timing), [why replay](docs/design.md#why-replay).
+- Markers in `run.log`: `AUTOTUNE_REPLAY_FALLBACK` (a config was missing or failed to compile), `BENCHMARK_DIRECT_NO_GRAPH` (timed with plain `do_bench`; `phase=unsupported`, `host_sync` or `capture`). Details: [timing](docs/design.md#timing), [why replay](docs/design.md#why-replay).
 - Weak rows can be rechecked on fresh rounds with `ab_compare.py --recheck-list`, `ab_run.py --add-rounds 6`, and `ab_compare.py --confirm <range>` ([statistics](docs/design.md#more-rounds-and-fresh-rounds)).
 
 ### Gate first for compiler changes
@@ -278,6 +278,7 @@ zl_bench/
 │   ├── batch_summary.py      batch result summaries
 │   ├── parallel_warmup.py    parallel autotune sweep
 │   ├── seed.py               deterministic random seeds
+│   ├── vendor_compat.py      PPU runtime and operator compatibility fixes
 │   ├── shape_override.py     authoritative shape yaml
 │   ├── autotune_record.py    record/replay autotune configs
 │   ├── graph_timing.py       captured-graph timing and fallback

@@ -23,7 +23,7 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 |---|---|---|
 | `python/parallel_warmup.py` | 设 `PARALLEL_WARMUP_GPUS=N` 时把 autotune sweep 放到 N 张可见设备上（见[多卡并行 sweep](#多卡并行-sweep)） | 无需关闭：不设该变量即不起作用 |
 | `python/seed.py` | 固定 random、numpy、torch 的种子，数据相关算子（sort、topk 等）的输入逐字节一致 | 不关 |
-| `python/vendor_compat.py` | 在 PPU 上弥合平台栈缺口：禁用 ACDNN 拒绝的 torch cuDNN RNN flatten 调用，让输出变体的 RNN 探测在 `flag_gems.use_gems()` 下重试，把丢失 autograd 的厂商覆盖算子（`mv`、`renorm`、`bmm`、`repeat`、`index_copy`、`nanmedian`、`_unsafe_masked_index_put_accumulate`）在启用梯度时路由到 FlagGems 通用实现，并让 `linalg_cholesky` 对原生 `cholesky_ex` 的委托不被 `use_gems()` 接管 | 不关 |
+| `python/vendor_compat.py` | 在 PPU 上弥合平台栈缺口：禁用 ACDNN 拒绝的 torch cuDNN RNN flatten 调用，让输出变体的 RNN 探测在 `flag_gems.use_gems()` 下重试，把丢失 autograd 的厂商覆盖算子（`mv`、`renorm`、`bmm`、`repeat`、`index_copy`、`nanmedian`、`nanmedian_dim`、`_unsafe_masked_index_put_accumulate`）在启用梯度时路由到 FlagGems 通用实现，并让 `linalg_cholesky` 对原生 `cholesky_ex` 的委托不被 `use_gems()` 接管 | 不关 |
 | `python/shape_override.py` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
 | `python/autotune_record.py` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
 | `python/graph_timing.py` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；已知不能 capture 的算子（`phase=unsupported`）与 capture 失败时回退并打标记（见[计时](#计时)）；同时为 `mode=cudagraph` 条目包装上游 `do_bench_cudagraph` 的计时范围 | 需要与别人的普通 `do_bench` 数字对齐时 |

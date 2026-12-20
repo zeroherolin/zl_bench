@@ -167,6 +167,42 @@ def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
     assert not any(c.key == "main:acos@acos" for c in metax)
 
 
+def test_committed_op_lists_are_unique_valid_and_not_dismissed():
+    inv = run_batch.load_inventory()
+    index = {(label, r["op"], r["op_file"]): r
+             for label, rows in inv.items() for r in rows}
+    platform_lists = {
+        "hopper-common": "nvidia",
+        "ppu-common": "thead",
+        "ppu-spec": "thead",
+        "metax-common": "metax",
+        "metax-spec": "metax",
+    }
+    list_keys = {}
+    for name, vendor in platform_lists.items():
+        path = run_batch.OPS_DIR / f"{name}.txt"
+        keys = []
+        for line in path.read_text().splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            spec, _mode = run_batch._spec_and_mode(line)
+            keys.append(run_batch._split_spec(spec))
+        assert len(keys) == len(set(keys)), f"{name}: duplicate entries"
+        dismissed = run_batch.load_dismiss(run_batch.OPS_DIR / "dismiss.txt", vendor)
+        exact = {(e.repo, e.op, e.op_file) for e in dismissed if e.op_file}
+        loose = {(e.repo, e.op) for e in dismissed if not e.op_file}
+        for key in keys:
+            row = index.get(key)
+            assert row is not None, (name, key)
+            assert row.get("marked_skip") != "yes", (name, key)
+            assert row.get("collected") != "no", (name, key)
+            assert key not in exact and (key[0], key[1]) not in loose, (name, key)
+        list_keys[name] = set(keys)
+    for common, spec in (("ppu-common", "ppu-spec"), ("metax-common", "metax-spec")):
+        assert not (list_keys[common] & list_keys[spec]), f"{common} overlaps {spec}"
+
+
 def test_committed_op_lists_select_from_the_inventory(tmp_path):
     inv = run_batch.load_inventory()
     for name in ("hopper-common", "ppu-common", "ppu-spec", "metax-common", "metax-spec"):
