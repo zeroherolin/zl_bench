@@ -41,7 +41,7 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。已在 NVIDIA 环境跑过全量单 shape 筛查；依赖 vLLM 0.20.2 所缺原生接口的算子保留在 `ops/dismiss.txt`（`vendor=nvidia`），待升级 vLLM 后复核。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
+验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。两个环境都已完成全量单 shape 筛查；在固定版本栈上仍失败的算子保留在 `ops/dismiss.txt`（`vendor=nvidia` 对应 vLLM 0.20.2 接口缺口，`vendor=metax` 对应 MetaX/FlagTree/torch/vLLM 限制），待条件变化后复核。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
 
 ## 环境要求与安装
 
@@ -168,7 +168,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - 使用 `--dtypes` 时，不支持的 dtype 会去掉过滤重跑；没有 SUCCESS 行的其他失败会做一次不限 dtype 的救援重跑。
 - `ops_status.csv` 备注统计 `no_graph_rows`、`replay_fallback`、`graph_oom_retry`，并标记 `shape_keys_unused` / `ir_dump_failed`。
 - NVIDIA 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
-- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；MetaX `auto` 2060）。
+- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；MetaX `auto` 1901）。
 
 ### 多设备并行 autotune sweep
 

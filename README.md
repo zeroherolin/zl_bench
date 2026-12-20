@@ -41,7 +41,7 @@ zl_bench patches upstream internals and is tied to the versions it was checked a
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2) and MetaX C550 (MACA 3.7.0.38, PyTorch 2.8.0+metax3.7.0.7, Python 3.12, vLLM 0.20.0). The NVIDIA full single-shape screen ran on this environment; ops requiring native APIs absent from vLLM 0.20.2 stay in `ops/dismiss.txt` (`vendor=nvidia`) until vLLM is upgraded. After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
+Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.11.0, Python 3.12, vLLM 0.20.2) and MetaX C550 (MACA 3.7.0.38, PyTorch 2.8.0+metax3.7.0.7, Python 3.12, vLLM 0.20.0). Full single-shape screens ran on both environments; ops that fail on the pinned stack stay in `ops/dismiss.txt` (`vendor=nvidia` for vLLM 0.20.2 API gaps, `vendor=metax` for MetaX/FlagTree/torch/vLLM limits) until rechecked. After an upstream update, refresh the inventory and shape sets ([Keeping up with upstream](#keeping-up-with-upstream)).
 
 ## Requirements & installation
 
@@ -168,7 +168,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - With `--dtypes`, unsupported dtypes rerun without the filter; other failures without a SUCCESS row get one final unfiltered run.
 - `ops_status.csv` notes count `no_graph_rows`, `replay_fallback`, `graph_oom_retry` and flag `shape_keys_unused` / `ir_dump_failed`.
 - On NVIDIA and MetaX, an op waits until its GPU is idle (`--busy-gpu wait`); the other target platforms warn once and proceed. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
-- Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops with `--all` on NVIDIA (`hopper-common` list: 2141; MetaX `auto`: 2060).
+- Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops with `--all` on NVIDIA (`hopper-common` list: 2141; MetaX `auto`: 1901).
 
 ### Parallel autotune sweep
 

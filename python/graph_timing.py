@@ -47,6 +47,30 @@ N_SAMPLES = 10  # graph replays per measurement, as in do_bench_cudagraph
 _NO_GRAPH_OPS = {
     "cudnn_ctc_loss": "cuDNN CTC graph replay segfaults on CUDA 13/torch 2.11",
 }
+# Platform-specific additions: on MetaX the CUDAGraph destructor aborts the whole
+# process when capture fails ("The graph should be registered to the state"),
+# and some kernels return stream-capture-unsupported or invalid-launch errors.
+_NO_GRAPH_OPS_BY_VENDOR = {
+    "metax": {
+        "chunk_cat": "capture failure aborts in CUDAGraph destructor on MetaX",
+        "cudnn_grid_sampler": "capture fails (Memobj map already has an entry)",
+        "cudnn_grid_sampler_backward": "capture fails (Memobj map already has an entry)",
+        "cudnn_grid_sampler_backward_out": "capture fails (Memobj map already has an entry)",
+        "cudnn_grid_sampler_out": "capture fails (Memobj map already has an entry)",
+        "cudnn_rnn_flatten_weight": "capture unsupported/aborts on MetaX",
+        "cudnn_rnn_flatten_weight_out": "capture unsupported/aborts on MetaX",
+        "gru": "stream capture unsupported on MetaX",
+        "lstm": "stream capture unsupported on MetaX",
+        "nested_tensor_from_tensor_list": "capture failure aborts in CUDAGraph destructor on MetaX",
+        "quantized_max_pool2d": "capture fails (Memobj map already has an entry)",
+        "quantized_max_pool2d_out": "capture fails (Memobj map already has an entry)",
+    },
+}
+
+
+def _no_graph_reason(op: str):
+    reason = _NO_GRAPH_OPS_BY_VENDOR.get(_backend().vendor, {}).get(op)
+    return reason if reason is not None else _NO_GRAPH_OPS.get(op)
 
 
 def _backend():
@@ -373,11 +397,12 @@ def _patched_do_bench(fn, warmup=25, rep=100, grad_to_none=None,
     # shared memory for the GPU, a failed compile); falling back would run each of
     # them once more for the same error, and mark it as a measurement that could not
     # be captured.
-    if op in _NO_GRAPH_OPS:
+    reason = _no_graph_reason(op)
+    if reason is not None:
         from term_style import YELLOW, paint
         print(
             paint(f"BENCHMARK_DIRECT_NO_GRAPH op={op} phase=unsupported "
-                  f"reason={_NO_GRAPH_OPS[op]}", YELLOW),
+                  f"reason={reason}", YELLOW),
             flush=True,
         )
         return _ORIGINAL_DO_BENCH(fn, warmup=warmup, rep=rep, grad_to_none=grad_to_none,
