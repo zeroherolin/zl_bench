@@ -1,12 +1,9 @@
-import argparse
 import sys
 import types
 
 import pytest
 
 import backends
-import parallel_warmup
-import run_batch
 
 
 def test_vendor_specs_map_device_apis_and_visibility():
@@ -111,56 +108,3 @@ def test_describe_names_the_backend():
                          api=types.SimpleNamespace(synchronize=lambda: None))
     text = backends.describe(b)
     assert "metax/cuda (MetaX C550)" in text and "graphs=no" in text
-
-
-def test_run_batch_uses_the_backend_visibility_variables(monkeypatch):
-    b = backends.Backend("hygon", "cuda",
-                         visible_envs=("HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"),
-                         api=types.SimpleNamespace(device_count=lambda: 2))
-    monkeypatch.setattr(backends, "_CURRENT", b)
-    monkeypatch.delenv("HIP_VISIBLE_DEVICES", raising=False)
-    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
-    assert run_batch.visible_gpus(None, b) == ["0", "1"]
-    monkeypatch.setenv("HIP_VISIBLE_DEVICES", "5,6")
-    assert run_batch.visible_gpus(None, b) == ["5", "6"]
-    assert run_batch.visible_gpus("2,3", b) == ["2", "3"]
-    assert run_batch._smi(["--list-gpus"]) is None  # nvidia-smi probe only
-
-
-def test_run_batch_spawn_pins_the_backend_and_uses_the_repo_script(tmp_path, monkeypatch):
-    b = backends.Backend("hygon", "cuda",
-                         visible_envs=("HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"))
-    monkeypatch.setattr(backends, "_CURRENT", b)
-    captured = {}
-
-    class Proc:
-        def __init__(self, argv, **kwargs):
-            captured["argv"] = argv
-            captured.update(kwargs)
-
-    monkeypatch.setattr(run_batch.subprocess, "Popen", Proc)
-    args = argparse.Namespace(env={}, pythonpath=None, use_flagtune=0, shape_file=None,
-                              replay_root=None)
-    case = run_batch.Case("main", "mm", "mm", "mm")
-    run_batch._spawn(case, tmp_path, "3", args, "")
-    env = captured["env"]
-    assert env["HIP_VISIBLE_DEVICES"] == "3" and env["CUDA_VISIBLE_DEVICES"] == "3"
-    assert env["BENCH_MODE"] == "kernel"
-    assert captured["argv"] == [sys.executable, str(run_batch.PYTHON_DIR / "run_pytest.py")]
-    case = run_batch.Case("main", "mm", "mm", "mm", "cudagraph")
-    run_batch._spawn(case, tmp_path, "3", args, "")
-    assert captured["env"]["BENCH_MODE"] == "cudagraph"
-
-
-def test_parallel_warmup_reads_devices_from_the_backend(monkeypatch):
-    b = backends.Backend("mthreads", "musa",
-                         visible_envs=("MUSA_VISIBLE_DEVICES",),
-                         api=types.SimpleNamespace(device_count=lambda: 3))
-    monkeypatch.setattr(backends, "_CURRENT", b)
-    monkeypatch.delenv("MUSA_VISIBLE_DEVICES", raising=False)
-    assert parallel_warmup._visible_devices() == ["0", "1", "2"]
-    monkeypatch.setenv("MUSA_VISIBLE_DEVICES", "4,6")
-    assert parallel_warmup._visible_devices() == ["4", "6"]
-    monkeypatch.setenv("PARALLEL_WARMUP_GPUS", "2")
-    monkeypatch.delenv("FLAGGEMS_PERF_WARMUP_WORKER", raising=False)
-    assert parallel_warmup._requested_gpus() == 2

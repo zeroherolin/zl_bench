@@ -5,9 +5,11 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 
+import backends
 import run_batch
 
 
@@ -143,7 +145,6 @@ def test_op_list_rejects_an_unknown_mode(tmp_path):
 
 
 def test_auto_op_lists_follow_the_backend():
-    import backends
     assert run_batch.op_list_names(["auto"], backends.detect("nvidia")) == ["hopper-common"]
     assert run_batch.op_list_names(["auto"], backends.detect("thead")) == [
         "ppu-common", "ppu-spec"]
@@ -154,7 +155,6 @@ def test_auto_op_lists_follow_the_backend():
 
 
 def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
-    import backends
     inv = run_batch.load_inventory()
     args = _args(tmp_path, op_list=["auto"])
     monkeypatch.setattr(run_batch.backends, "current", lambda: backends.detect("nvidia"))
@@ -310,7 +310,6 @@ def test_metax_probe_output_parsing():
 
 
 def test_gpu_users_uses_mx_smi_on_metax(monkeypatch):
-    import backends
     monkeypatch.setattr(backends, "_CURRENT", backends.detect("metax"))
     responses = {"5": MX_PROC, "7": MX_PROC, "8": MX_PROC}
 
@@ -338,7 +337,6 @@ PPU_APPS = "GPU-bbb, 4242, , 1024\n"
 
 
 def test_gpu_users_uses_ppu_smi_on_thead(monkeypatch):
-    import backends
     monkeypatch.setattr(backends, "_CURRENT", backends.detect("thead"))
 
     def fake(args):
@@ -387,7 +385,6 @@ def test_gpu_parsing():
 
 
 def test_gpu_users(monkeypatch):
-    import backends
     monkeypatch.setattr(backends, "_CURRENT", backends.detect("nvidia"))
     out = {"--query-gpu=index,uuid,memory.used": SMI_GPUS}
     monkeypatch.setattr(run_batch, "_smi", lambda args: out.get(args[0], SMI_APPS))
@@ -409,7 +406,6 @@ def test_wait_for_idle_gpu_policies(monkeypatch):
 
 def test_gpu_users_asks_about_one_gpu(monkeypatch):
     # a query over every GPU of a busy box takes seconds, and one is made before each run
-    import backends
     monkeypatch.setattr(backends, "_CURRENT", backends.detect("nvidia"))
     asked = []
     monkeypatch.setattr(run_batch, "_smi", lambda args: asked.append(args) or "")
@@ -451,6 +447,7 @@ def _stubborn(seconds=60):
     proc = subprocess.Popen(["bash", "-c", f"{sys.executable} -c \"{child}\" & wait"],
                             start_new_session=True, stdout=subprocess.PIPE)
     assert proc.stdout.readline() == b"up\n"  # the child ignores SIGTERM from here on
+    proc.stdout.close()
     return proc
 
 
@@ -712,3 +709,42 @@ def test_ppu_common_excludes_skipped_and_dismissed_ops(tmp_path):
             "main:linalg_cholesky@linalg_cholesky",
             "main:mv_backward@mv"):
         assert key in keys
+
+
+def test_run_batch_uses_the_backend_visibility_variables(monkeypatch):
+    b = backends.Backend("hygon", "cuda",
+                         visible_envs=("HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"),
+                         api=types.SimpleNamespace(device_count=lambda: 2))
+    monkeypatch.setattr(backends, "_CURRENT", b)
+    monkeypatch.delenv("HIP_VISIBLE_DEVICES", raising=False)
+    monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
+    assert run_batch.visible_gpus(None, b) == ["0", "1"]
+    monkeypatch.setenv("HIP_VISIBLE_DEVICES", "5,6")
+    assert run_batch.visible_gpus(None, b) == ["5", "6"]
+    assert run_batch.visible_gpus("2,3", b) == ["2", "3"]
+    assert run_batch._smi(["--list-gpus"]) is None  # nvidia-smi probe only
+
+
+def test_run_batch_spawn_pins_the_backend_and_uses_the_repo_script(tmp_path, monkeypatch):
+    b = backends.Backend("hygon", "cuda",
+                         visible_envs=("HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"))
+    monkeypatch.setattr(backends, "_CURRENT", b)
+    captured = {}
+
+    class Proc:
+        def __init__(self, argv, **kwargs):
+            captured["argv"] = argv
+            captured.update(kwargs)
+
+    monkeypatch.setattr(run_batch.subprocess, "Popen", Proc)
+    args = argparse.Namespace(env={}, pythonpath=None, use_flagtune=0, shape_file=None,
+                              replay_root=None)
+    case = run_batch.Case("main", "mm", "mm", "mm")
+    run_batch._spawn(case, tmp_path, "3", args, "")
+    env = captured["env"]
+    assert env["HIP_VISIBLE_DEVICES"] == "3" and env["CUDA_VISIBLE_DEVICES"] == "3"
+    assert env["BENCH_MODE"] == "kernel"
+    assert captured["argv"] == [sys.executable, str(run_batch.PYTHON_DIR / "run_pytest.py")]
+    case = run_batch.Case("main", "mm", "mm", "mm", "cudagraph")
+    run_batch._spawn(case, tmp_path, "3", args, "")
+    assert captured["env"]["BENCH_MODE"] == "cudagraph"

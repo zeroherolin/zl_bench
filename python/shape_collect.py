@@ -675,7 +675,7 @@ class Interp:
             return vals
         if isinstance(node, ast.Dict):
             out = {}
-            for k, v in zip(node.keys, node.values):
+            for k, v in zip(node.keys, node.values, strict=True):
                 if k is None:
                     dv = self.eval(v, env, mod, cls)
                     if isinstance(dv, dict):
@@ -774,7 +774,7 @@ class Interp:
             left = self.eval(node.left, env, mod, cls)
             if has_unk(left):
                 return UNK
-            for op, comp in zip(node.ops, node.comparators):
+            for op, comp in zip(node.ops, node.comparators, strict=True):
                 right = self.eval(comp, env, mod, cls)
                 if has_unk(right):
                     return UNK
@@ -938,7 +938,7 @@ class Interp:
                 return False
             if len(vals) != len(target.elts):
                 return False
-            for t, v in zip(target.elts, vals):
+            for t, v in zip(target.elts, vals, strict=True):
                 if not self.bind_target(t, v, env):
                     return False
             return True
@@ -1035,7 +1035,7 @@ class Interp:
                 return UNK
         if callable(func):
             try:
-                return func(*[a for a in args], **kwargs)
+                return func(*args, **kwargs)
             except Exception:
                 return UNK
         return UNK
@@ -1202,7 +1202,7 @@ class Interp:
                 local[p.arg] = self.eval(default_at[i], mod.attrs, mod, cls)
             else:
                 local[p.arg] = UNK
-        for p, d in zip(node.args.kwonlyargs, node.args.kw_defaults):
+        for p, d in zip(node.args.kwonlyargs, node.args.kw_defaults, strict=True):
             if p.arg in kwargs:
                 local[p.arg] = kwargs.pop(p.arg)
             elif d is not None:
@@ -1473,7 +1473,7 @@ class Interp:
             for alias in node.names:
                 if alias.name == "*":
                     if isinstance(std, Module):
-                        env.update({k: v for k, v in std.attrs.items()})
+                        env.update(std.attrs)
                     continue
                 env[alias.asname or alias.name] = self.get_attr(std, alias.name)
             return
@@ -1540,7 +1540,7 @@ class Interp:
             return
         if isinstance(target, (ast.Tuple, ast.List)):
             if isinstance(value, (list, tuple)) and len(value) == len(target.elts):
-                for t, v in zip(target.elts, value):
+                for t, v in zip(target.elts, value, strict=True):
                     self.assign_target(t, v, env, mod, cls)
 
 
@@ -1565,7 +1565,7 @@ _BUILTINS = {
     "repeat": itertools.repeat, "islice": itertools.islice, "super": "super",
     "isinstance": isinstance, "hasattr": hasattr, "getattr": getattr,
     "open": lambda path, mode="r", *a, **k: FileObj(path, mode),
-    "repr": repr, "list": list,
+    "repr": repr,
 }
 
 
@@ -1724,7 +1724,6 @@ class ClassProbe:
 
     def _probe(self) -> None:
         cls = self.cls
-        interp = Interp()
         obj = Obj(cls, {"shapes": []})
         init_owner = _method_owner(cls, "__init__")
         if init_owner is not None:
@@ -2527,7 +2526,7 @@ def _build_op_keys_resolved(out: RepoShapes, class_resolved: Dict[int, List[list
 def merge_repo_entries(repos: Dict[str, RepoShapes],
                        order: Sequence[str] = ("main", "vllm")) -> Dict[str, dict]:
     """Merge the per-repo key maps; incompatible same-name keys are repo-scoped."""
-    labels = [l for l in order if l in repos]
+    labels = [label for label in order if label in repos]
     if len(labels) == 1:
         out = {}
         for key, entry in repos[labels[0]].by_key.items():

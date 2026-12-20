@@ -1,3 +1,7 @@
+import json
+import sys
+import types
+
 import ir_gate
 
 TTGIR = """\
@@ -175,10 +179,6 @@ def test_op_counts_and_diff():
 
 
 def test_compile_one_follows_the_backend_stage_pipeline(tmp_path, monkeypatch):
-    import json
-    import sys
-    import types
-
     class Options:
         def __init__(self, **kw):
             self.__dict__.update(kw)

@@ -31,7 +31,6 @@ from __future__ import annotations
 import ast
 import functools
 import inspect
-import math
 import os
 import re
 import sys
@@ -121,7 +120,7 @@ def _as_upstream(shapes, have=None) -> list:
         if isinstance(value, (list, tuple)) \
                 and isinstance(template, (list, tuple)) \
                 and len(value) == len(template):
-            elems = [conv(v, t) for v, t in zip(value, template)]
+            elems = [conv(v, t) for v, t in zip(value, template, strict=True)]
             return tuple(elems) if isinstance(template, tuple) else elems
         return value
 
@@ -134,7 +133,7 @@ def _as_upstream(shapes, have=None) -> list:
                  if isinstance(h, (list, tuple)) and len(h) == len(shape)),
                 None)
             if tmpl is not None:
-                out.append(tuple(conv(v, t) for v, t in zip(shape, tmpl)))
+                out.append(tuple(conv(v, t) for v, t in zip(shape, tmpl, strict=True)))
             else:
                 out.append(tuple(shape))
         else:

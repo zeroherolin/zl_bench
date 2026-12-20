@@ -1,9 +1,11 @@
+import contextlib
 import types
 
 import pytest
 
 import backends
 import graph_timing as gt
+import timing_scope
 
 
 def test_graph_plan_uncapped_is_do_bench_cudagraph():
@@ -42,8 +44,6 @@ def test_summarize_matches_do_bench_modes():
 
 
 def test_cudagraph_mode_launches_are_marked_as_measured():
-    import timing_scope
-
     class Testing:
         def do_bench_cudagraph(self, fn, rep=100):
             fn()
@@ -68,50 +68,11 @@ def test_fatal_errors(text, fatal):
 
 
 def test_timing_scope():
-    import timing_scope as ts
     seen = []
-    wrapped = ts.timed(lambda: seen.append(ts.in_measurement()))
-    assert not ts.in_measurement()
+    wrapped = timing_scope.timed(lambda: seen.append(timing_scope.in_measurement()))
+    assert not timing_scope.in_measurement()
     wrapped()
-    assert seen == [True] and not ts.in_measurement()
-
-
-def test_parallel_warmup_gpu_count(monkeypatch, capsys):
-    import parallel_warmup as warmup
-
-    monkeypatch.delenv("FLAGGEMS_PERF_WARMUP_WORKER", raising=False)
-    for off in ("", "0", "1"):  # unset, or the documented ways to turn it off: silent
-        monkeypatch.setenv("PARALLEL_WARMUP_GPUS", off)
-        assert warmup._requested_gpus() == 0 and capsys.readouterr().out == ""
-    for bad in ("all", "-2", "2.5"):  # asked for and not given: said so
-        monkeypatch.setenv("PARALLEL_WARMUP_GPUS", bad)
-        assert warmup._requested_gpus() == 0
-        assert "is not a device count" in capsys.readouterr().out
-
-
-def test_parallel_warmup_splits_every_entry_of_the_shape_set():
-    import parallel_warmup as warmup
-
-    # The test is fused_marlin_moe_w4a16_mxfp4; the benchmark reads the entry named
-    # after its op_name. Every entry is split, so the shards hold the one it reads.
-    entries = {
-        "fused_marlin_moe_w4a16": {"shape_desc": "M, E, K", "shapes": [[1], [2], [3], [4], [5]]},
-        "Benchmark": {"shapes": [[9, 9]]}}
-    shards = warmup._shard_entries(entries, 3)
-    assert [s["fused_marlin_moe_w4a16"]["shapes"] for s in shards] == [[[1], [4]], [[2], [5]], [[3]]]
-    assert all(s["fused_marlin_moe_w4a16"]["shape_desc"] == "M, E, K" for s in shards)
-    # no shard is left without an entry: upstream would fall back to other shapes
-    assert [s["Benchmark"]["shapes"] for s in shards] == [[[9, 9]]] * 3
-    together = [shape for s in shards for shape in s["fused_marlin_moe_w4a16"]["shapes"]]
-    assert sorted(together) == [[1], [2], [3], [4], [5]]
-
-
-def test_parallel_warmup_reads_only_entries_with_shapes(tmp_path):
-    import parallel_warmup as warmup
-
-    path = tmp_path / "set.yaml"
-    path.write_text("mm:\n  shapes:\n  - [1, 2]\n  - [3, 4]\nempty:\n  shape_desc: M\nodd: 3\n")
-    assert warmup._read_shape_yaml(str(path)) == {"mm": {"shapes": [[1, 2], [3, 4]]}}
+    assert seen == [True] and not timing_scope.in_measurement()
 
 
 def test_a_call_that_fails_by_itself_is_not_a_capture_fallback(monkeypatch, capsys):
@@ -119,8 +80,6 @@ def test_a_call_that_fails_by_itself_is_not_a_capture_fallback(monkeypatch, caps
     # that raise (too much shared memory, a failed compile). Such a call is no
     # measurement that could not be captured: no marker, and no second attempt
     # through plain do_bench, which would only raise the same error again.
-    import types
-
     api = types.SimpleNamespace(synchronize=lambda: None)
     monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
     second_attempts = []
@@ -138,8 +97,6 @@ def test_a_call_that_fails_by_itself_is_not_a_capture_fallback(monkeypatch, caps
 
 
 def test_a_call_that_cannot_be_captured_falls_back_with_a_marker(monkeypatch, capsys):
-    import types
-
     api = types.SimpleNamespace(synchronize=lambda: None)
     monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
     monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "nonzero")
@@ -163,8 +120,6 @@ def test_plain_do_bench_keeps_backend_kwargs_and_marks_the_measurement(monkeypat
 
 
 def test_graph_bench_uses_the_generic_device_api(monkeypatch):
-    import contextlib
-
     class Event:
         def __init__(self, enable_timing=False):
             self.enable_timing = enable_timing
@@ -203,45 +158,33 @@ def test_graph_bench_uses_the_generic_device_api(monkeypatch):
     assert gt._graph_bench(lambda: None, 100, None, None, "median") == 1.0 / 500
 
 
-def test_unusable_capture_ops_use_plain_do_bench(monkeypatch, capsys):
-    import types
-
+@pytest.mark.parametrize("vendor, op", [
+    ("nvidia", "cudnn_ctc_loss"),
+    ("metax", "chunk_cat"),
+    ("thead", "gru_data"),
+    ("thead", "nested_from_padded_and_nested_example"),
+])
+def test_no_graph_ops_use_plain_do_bench(monkeypatch, capsys, vendor, op):
     api = types.SimpleNamespace(synchronize=lambda: None)
-    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
-    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "cudnn_ctc_loss")
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend(vendor, "cuda", api=api))
+    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", op)
     monkeypatch.setattr(gt, "_ORIGINAL_DO_BENCH", lambda fn, **kw: 0.25)
     assert gt._patched_do_bench(lambda: None, warmup=0, rep=100) == 0.25
     out = capsys.readouterr().out
-    assert "BENCHMARK_DIRECT_NO_GRAPH op=cudnn_ctc_loss phase=unsupported" in out
+    assert f"BENCHMARK_DIRECT_NO_GRAPH op={op} phase=unsupported" in out
 
 
-def test_metax_no_graph_ops_use_plain_do_bench(monkeypatch, capsys):
-    import types
-
+def test_no_graph_ops_are_vendor_scoped(monkeypatch):
     api = types.SimpleNamespace(synchronize=lambda: None)
-    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("metax", "cuda", api=api))
-    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "chunk_cat")
-    monkeypatch.setattr(gt, "_ORIGINAL_DO_BENCH", lambda fn, **kw: 0.25)
-    assert gt._patched_do_bench(lambda: None, warmup=0, rep=100) == 0.25
-    out = capsys.readouterr().out
-    assert "BENCHMARK_DIRECT_NO_GRAPH op=chunk_cat phase=unsupported" in out
-    # MetaX exceptions do not disable a working op on NVIDIA
     monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
-    assert gt._no_graph_reason("chunk_cat") is None
     assert gt._no_graph_reason("cudnn_ctc_loss")
-
-
-def test_thead_no_graph_ops_use_plain_do_bench(monkeypatch, capsys):
-    import types
-
-    api = types.SimpleNamespace(synchronize=lambda: None)
-    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("thead", "cuda", api=api))
-    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "gru_data")
-    monkeypatch.setattr(gt, "_ORIGINAL_DO_BENCH", lambda fn, **kw: 0.25)
-    assert gt._patched_do_bench(lambda: None, warmup=0, rep=100) == 0.25
-    out = capsys.readouterr().out
-    assert "BENCHMARK_DIRECT_NO_GRAPH op=gru_data phase=unsupported" in out
-    assert gt._no_graph_reason("nested_from_padded_and_nested_example")
-    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
+    assert gt._no_graph_reason("chunk_cat") is None
     assert gt._no_graph_reason("gru_data") is None
     assert gt._no_graph_reason("nested_from_padded_and_nested_example") is None
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("metax", "cuda", api=api))
+    assert gt._no_graph_reason("chunk_cat")
+    assert gt._no_graph_reason("cudnn_ctc_loss")
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("thead", "cuda", api=api))
+    assert gt._no_graph_reason("gru_data")
+    assert gt._no_graph_reason("nested_from_padded_and_nested_example")
+    assert gt._no_graph_reason("cudnn_ctc_loss")

@@ -89,7 +89,8 @@ def _result(verdict="faster", p=0.002, p_paired=0.031):
 def test_write_csv_header_matches_every_row(tmp_path):
     out = tmp_path / "rows.csv"
     ab_compare.write_csv(out, [_result(), _result("same", 0.4, 1.0)], {})
-    rows = list(csv.reader(out.open()))
+    with out.open() as stream:
+        rows = list(csv.reader(stream))
     assert len(rows) == 3
     assert len({len(r) for r in rows}) == 1, "a row does not match the header"
 
@@ -98,14 +99,16 @@ def test_write_csv_carries_the_paired_p(tmp_path):
     # the README points readers at this column to see why a row was decided
     out = tmp_path / "rows.csv"
     ab_compare.write_csv(out, [_result(p_paired=0.031)], {})
-    rows = list(csv.DictReader(out.open()))
+    with out.open() as stream:
+        rows = list(csv.DictReader(stream))
     assert rows[0]["p_paired"] == "0.031"
 
 
 def test_write_csv_leaves_a_missing_paired_p_empty(tmp_path):
     out = tmp_path / "rows.csv"
     ab_compare.write_csv(out, [_result(p_paired=float("nan"))], {})
-    assert list(csv.DictReader(out.open()))[0]["p_paired"] == ""
+    with out.open() as stream:
+        assert list(csv.DictReader(stream))[0]["p_paired"] == ""
 
 
 def _rounds(out, a, b, first=1, gpus=None, marker="", ran=None, status=("PASS", "PASS")):
@@ -208,7 +211,8 @@ def test_write_csv_names_the_basis_and_the_confirm_columns(tmp_path):
     _rounds(out, SPREAD[:5], FASTER[:5], first=7)
     results = ab_compare.confirm(out, None, (7, 11), 0.05, **RULE)
     ab_compare.write_csv(tmp_path / "rows.csv", results, {})
-    (row,) = csv.DictReader((tmp_path / "rows.csv").open())
+    with (tmp_path / "rows.csv").open() as stream:
+        (row,) = csv.DictReader(stream)
     assert list(row) == ab_compare.CSV_FIELDS
     assert (row["verdict"], row["basis"], row["confirm"]) == ("faster", "pairing", "confirmed")
     assert row["confirm_rounds"] == "5" and row["confirm_p_paired"] == "0.03125"
@@ -254,11 +258,7 @@ def test_one_round_with_other_binaries_is_enough_to_diverge(tmp_path):
 
 def test_diverged_rows_are_results_and_are_reported(tmp_path, capsys):
     out = _rounds(tmp_path / "ab", SPREAD, FASTER, ran=("f1", "f2"))
-    gate = tmp_path / "gate"
-    gate.mkdir()
-    (gate / "rows.tsv").write_text(
-        "run\top\top_name\tdtype\trow\tshape\tchanged\tchanged_kernels\n"
-        "main/softmax\tmain:softmax@softmax\tsoftmax\ttorch.bfloat16\t0\t1\t0\t\n")
+    gate = _write_gate(tmp_path)
     results = ab_compare.analyze(out, gate, **RULE)
     assert [r.gate for r in results] == ["diverged"]
     ab_compare.report(results, ab_compare.op_labels(out), {"record": "rec"}, False, True)
@@ -267,7 +267,8 @@ def test_diverged_rows_are_results_and_are_reported(tmp_path, capsys):
     assert "1 of them DIVERGED" in text and "main:softmax@softmax" in text
     assert "controls (identical binaries): 0" in text
     ab_compare.write_csv(tmp_path / "rows.csv", results, {})
-    (row,) = csv.DictReader((tmp_path / "rows.csv").open())
+    with (tmp_path / "rows.csv").open() as stream:
+        (row,) = csv.DictReader(stream)
     assert (row["gate"], row["binaries"]) == ("diverged", "differ")
 
 
@@ -325,7 +326,8 @@ def test_a_row_measured_before_its_side_failed_counts_and_is_marked(tmp_path):
     assert r.row.rounds == [1, 2, 3, 4, 5, 6] and r.row.failed
     assert r.stats.verdict == "faster" and ab_compare.is_weak(r, 0.0)
     ab_compare.write_csv(tmp_path / "rows.csv", [r], {})
-    (line,) = csv.DictReader((tmp_path / "rows.csv").open())
+    with (tmp_path / "rows.csv").open() as stream:
+        (line,) = csv.DictReader(stream)
     assert line["flags"] == "failed_side"
 
 

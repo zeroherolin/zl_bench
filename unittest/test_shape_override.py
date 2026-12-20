@@ -1,3 +1,5 @@
+import inspect
+
 import shape_override as plugin
 
 
@@ -391,13 +393,9 @@ def test_per_case_benchmark_keeps_its_instance_shapes(monkeypatch):
 
 
 def test_local_contract_shape_file_redirect_preserves_default_shapes(monkeypatch, tmp_path):
-    import types
-    from pathlib import Path
-
     repo_bench = tmp_path / "benchmark"
     repo_bench.mkdir()
     (repo_bench / "core_shapes.yaml").write_text("rejection_sample:\n  shapes: []\n")
-    import inspect
 
     def fake_getsource(cls):
         return str(repo_bench / "test_rejection.py")
