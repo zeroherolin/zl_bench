@@ -395,6 +395,7 @@ def _fused_deepseek_builder(self, dtype, shapes, original):
 
 _BESPOKE_BUILDERS = {
     "UpsampleBicubic2dAaBackwardBenchmark": _upsample_builder,
+    "UpsampleBilinear2dAaBackwardBenchmark": _upsample_builder,
     "FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark": _fused_deepseek_builder,
 }
 

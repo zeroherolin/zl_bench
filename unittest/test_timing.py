@@ -229,3 +229,19 @@ def test_metax_no_graph_ops_use_plain_do_bench(monkeypatch, capsys):
     monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
     assert gt._no_graph_reason("chunk_cat") is None
     assert gt._no_graph_reason("cudnn_ctc_loss")
+
+
+def test_thead_no_graph_ops_use_plain_do_bench(monkeypatch, capsys):
+    import types
+
+    api = types.SimpleNamespace(synchronize=lambda: None)
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("thead", "cuda", api=api))
+    monkeypatch.setenv("FLAGGEMS_PERF_CURRENT_OP", "gru_data")
+    monkeypatch.setattr(gt, "_ORIGINAL_DO_BENCH", lambda fn, **kw: 0.25)
+    assert gt._patched_do_bench(lambda: None, warmup=0, rep=100) == 0.25
+    out = capsys.readouterr().out
+    assert "BENCHMARK_DIRECT_NO_GRAPH op=gru_data phase=unsupported" in out
+    assert gt._no_graph_reason("nested_from_padded_and_nested_example")
+    monkeypatch.setattr(gt, "_BACKEND", backends.Backend("nvidia", "cuda", api=api))
+    assert gt._no_graph_reason("gru_data") is None
+    assert gt._no_graph_reason("nested_from_padded_and_nested_example") is None

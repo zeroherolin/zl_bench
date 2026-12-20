@@ -446,3 +446,31 @@ def test_case_binding_benchmark_is_reported_as_selected_from_key(monkeypatch, ca
     err = capsys.readouterr().err
     assert "SHAPE_KEYS_UNUSED" not in err
     assert "shapes of moe_permute: 1 selected from key 'moe_permute'" in err
+
+
+def test_upsample_bilinear_bespoke_builder_uses_yaml_shape(monkeypatch):
+    entries = {
+        "upsample_bilinear2d_aa_backward": {
+            "shapes": [[1, 1, 64, 64, 32, 32, False]]
+        }
+    }
+    monkeypatch.setattr(plugin, "_entries", entries)
+
+    class UpsampleBilinear2dAaBackwardBenchmark:
+        def __init__(self):
+            self.op_name = "upsample_bilinear2d_aa_backward"
+            self._cfgs = [
+                (4, 16, 4, 4, 1, 1, False, "tiny 4x down"),
+                (256, 512, 64, 64, 128, 128, False, "NC=131K 2x up"),
+            ]
+
+        def get_input_iter(self, dtype):
+            for N, C, Hi, Wi, Ho, Wo, ac, _label in self._cfgs:
+                yield (N, C, Hi, Wi, Ho, Wo, ac)
+
+    builder = plugin._BESPOKE_BUILDERS["UpsampleBilinear2dAaBackwardBenchmark"]
+    wrapped = plugin._bespoke_input_iter(
+        UpsampleBilinear2dAaBackwardBenchmark.get_input_iter, builder
+    )
+    bench = UpsampleBilinear2dAaBackwardBenchmark()
+    assert list(wrapped(bench, False)) == [(1, 1, 64, 64, 32, 32, False)]

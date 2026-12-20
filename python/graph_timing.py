@@ -51,6 +51,21 @@ _NO_GRAPH_OPS = {
 # process when capture fails ("The graph should be registered to the state"),
 # and some kernels return stream-capture-unsupported or invalid-launch errors.
 _NO_GRAPH_OPS_BY_VENDOR = {
+    # On PPU, ACDNN RNN/GRU capture invalidates or aborts the stream
+    # (HGGC_ERROR_STREAM_CAPTURE_INVALIDATED), so time them with plain do_bench.
+    "thead": {
+        "cudnn_rnn_backward": "ACDNN RNN capture unsupported on PPU",
+        "cudnn_rnn_benchmark": "ACDNN RNN capture unsupported on PPU",
+        "cudnn_rnn_flatten_weight": "ACDNN RNN capture unsupported on PPU",
+        "cudnn_rnn_flatten_weight_out": "ACDNN RNN capture unsupported on PPU",
+        "gru": "ACDNN GRU capture invalidates the stream on PPU",
+        "gru_data": "ACDNN GRU capture invalidates the stream on PPU",
+        "lstm": "ACDNN LSTM capture invalidates the stream on PPU",
+        "quantized_gru": "ACDNN GRU capture invalidates the stream on PPU",
+        "nested_from_padded_and_nested_example": (
+            "CUDAGraph replay of the nested-tensor op hangs on PPU"
+        ),
+    },
     "metax": {
         "chunk_cat": "capture failure aborts in CUDAGraph destructor on MetaX",
         "cudnn_grid_sampler": "capture fails (Memobj map already has an entry)",

@@ -23,6 +23,7 @@ ROOT_DIR = PYTHON_DIR.parent
 PLUGINS = (
     "parallel_warmup",
     "seed",
+    "vendor_compat",
     "shape_override",
     "autotune_record",
     "graph_timing",

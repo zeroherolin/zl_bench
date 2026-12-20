@@ -145,10 +145,12 @@ def test_op_list_rejects_an_unknown_mode(tmp_path):
 def test_auto_op_lists_follow_the_backend():
     import backends
     assert run_batch.op_list_names(["auto"], backends.detect("nvidia")) == ["hopper-common"]
+    assert run_batch.op_list_names(["auto"], backends.detect("thead")) == [
+        "ppu-common", "ppu-spec"]
     assert run_batch.op_list_names(["auto"], backends.detect("metax")) == [
         "metax-common", "metax-spec"]
     with pytest.raises(SystemExit):
-        run_batch.op_list_names(["auto"], backends.detect("thead"))
+        run_batch.op_list_names(["auto"], backends.detect("hygon"))
 
 
 def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
@@ -167,12 +169,14 @@ def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
 
 def test_committed_op_lists_select_from_the_inventory(tmp_path):
     inv = run_batch.load_inventory()
-    for name in ("hopper-common", "metax-common", "metax-spec"):
+    for name in ("hopper-common", "ppu-common", "ppu-spec", "metax-common", "metax-spec"):
         cases = run_batch.resolve_selection(_args(tmp_path, op_list=[name]), inv)
         assert cases, name
     spec = run_batch.resolve_selection(_args(tmp_path, op_list=["metax-spec"]), inv)
     assert any(c.key == "main:metax_linear_tuning_policy@linear" and c.mode == "cudagraph"
                for c in spec)
+    ppu_spec = run_batch.resolve_selection(_args(tmp_path, op_list=["ppu-spec"]), inv)
+    assert any(c.key == "main:mm_w8a8_int8_thead@mm_w8a8_int8" for c in ppu_spec)
 
 
 def test_metax_common_excludes_tests_skipped_on_metax(tmp_path):
@@ -291,6 +295,38 @@ def test_gpu_users_uses_mx_smi_on_metax(monkeypatch):
     assert run_batch.gpu_users("7") == []
     assert run_batch.gpu_users("8") == ["1953 MiB in use by processes not visible here"]
     assert run_batch.gpu_users("9") is None
+
+
+PPU_GPUS = "0, GPU-aaa, 11\n1, GPU-bbb, 1200\n"
+PPU_APPS = "GPU-bbb, 4242, , 1024\n"
+
+
+def test_gpu_users_uses_ppu_smi_on_thead(monkeypatch):
+    import backends
+    monkeypatch.setattr(backends, "_CURRENT", backends.detect("thead"))
+
+    def fake(args):
+        gpu = args[args.index("-i") + 1]
+        if args[0].startswith("--query-ppu="):
+            return PPU_GPUS if gpu in ("0", "1") else ""
+        if gpu == "1":
+            return PPU_APPS
+        return "" if gpu == "0" else None
+
+    monkeypatch.setattr(run_batch, "_ppusmi", fake)
+    assert run_batch.gpu_users("0") == []
+    assert run_batch.gpu_users("1") == ["pid 4242 (1024 MiB)"]
+    assert run_batch.gpu_users("2") is None
+    # the memory floor also catches processes hidden by a PID namespace
+    monkeypatch.setattr(run_batch, "_ppusmi", lambda args: (
+        PPU_GPUS if args[0].startswith("--query-ppu=") else ""))
+    assert run_batch.gpu_users("1") == ["1200 MiB in use by processes not visible here"]
+
+
+def test_gpu_users_reports_conflicting_process_names():
+    assert run_batch.parse_compute_apps(
+        "GPU-bbb, 7, python, 5\nGPU-bbb, 8, , 6\n", "GPU-bbb") == [
+        "pid 7 python (5 MiB)", "pid 8 (6 MiB)"]
 
 
 def test_partition_is_stable_and_complete(tmp_path):
@@ -609,3 +645,34 @@ def test_replay_dir(tmp_path):
     (tmp_path / "run.log").write_text("")
     assert run_batch.replay_dir(case, args) == tmp_path  # a single-op record
     assert run_batch.replay_dir(case, argparse.Namespace(replay_root=None)) is None
+
+
+def test_ppu_common_excludes_skipped_and_dismissed_ops(tmp_path):
+    inv = run_batch.load_inventory()
+    keys = {c.key for c in run_batch.resolve_selection(
+        _args(tmp_path, op_list=["ppu-common"]), inv)}
+    # every case skips on PPU (other-vendor gates, missing optional modules/vLLM entries)
+    for key in (
+            "main:hygon_fp32_flash_attention_forward@flash_attention_forward",
+            "main:layernorm@layer_norm",
+            "main:mm_w8a8_int8_thead@mm_w8a8_int8",
+            "vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda",
+            "vllm:chunk_kda_fwd_with_cumulative_g@chunk_kda_fwd_with_cumulative_g",
+            "vllm:perf_fused_norm_rope_metax@fused_norm_rope_metax",
+            "vllm:perf_try_low_latency_gemm_thead_vs_h100@try_low_latency_gemm"):
+        assert key not in keys
+    # PPU stack limits are dismissed with vendor=thead and stay out of ppu-common
+    for key in (
+            "main:flatten_dense_tensors_perf@flatten_dense_tensors",
+            "main:gru@gru",
+            "main:linalg_eig@linalg_eig",
+            "vllm:perf_bmm_w8a8_int8@bmm_w8a8"):
+        assert key not in keys
+    # partial skip and fixed PPU failures remain measurable
+    for key in (
+            "main:std_mean@std_mean",
+            "main:nested_from_padded_and_nested_example@nested_from_padded_and_nested_example",
+            "main:upsample_bilinear2d_aa_backward@upsample_bilinear2d_aa_backward",
+            "main:linalg_cholesky@linalg_cholesky",
+            "main:mv_backward@mv"):
+        assert key in keys

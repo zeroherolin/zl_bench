@@ -25,11 +25,11 @@ This layer only orchestrates:
 - replay: --replay-root points at an earlier batch dir and passes
   REPLAY_FROM=<root>/<repo>/<op> per op, same semantics as single-op replay;
 - idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA,
-  mx-smi on MetaX) must show no other process on its device (--busy-gpu wait,
-  the default; warn or ignore to relax it), since a neighbour on the same device
-  skews both the timing and the autotune choices. Other vendors have no idle
-  probe yet: the check is skipped with one warning. NVIDIA device numbers follow
-  nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
+  mx-smi on MetaX, ppu-smi on PPU) must show no other process on its device
+  (--busy-gpu wait, the default; warn or ignore to relax it), since a neighbour
+  on the same device skews both the timing and the autotune choices. Other
+  vendors have no idle probe yet: the check is skipped with one warning. NVIDIA
+  device numbers follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 
 Outputs: <batch>/ops_status.csv (one row per op the batch dir holds, also those
 an earlier invocation ran) and summary.csv (one row per result-table row,
@@ -209,11 +209,13 @@ def load_dismiss(path: Path, vendor: Optional[str] = None) -> Set[DismissEntry]:
     return {e for e in parse_dismiss(path) if e.vendor is None or e.vendor == vendor}
 
 
-# Operator test lists by backend: NVIDIA/Hopper walks the common path; MetaX walks
-# the common path plus its MetaX-specific benchmarks.  The lists live in ops/ and
-# hold the same `[repo:]op[@op_file]` lines as --ops-file.
+# Operator test lists by backend: NVIDIA/Hopper walks the common path; PPU walks
+# the common path plus its PPU-specific benchmarks; MetaX walks the common path
+# plus its MetaX-specific benchmarks.  The lists live in ops/ and hold the same
+# `[repo:]op[@op_file]` lines as --ops-file.
 BACKEND_OP_LISTS = {
     "nvidia": ("hopper-common",),
+    "thead": ("ppu-common", "ppu-spec"),
     "metax": ("metax-common", "metax-spec"),
 }
 
@@ -360,9 +362,10 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
     sel.add_argument("--ops-file", type=Path, default=None,
                      help="file with one [repo:]op[@op_file] per line, # comments")
     sel.add_argument("--op-list", action="append", default=None, metavar="NAME",
-                     help="operator list under ops/ (e.g. hopper-common, metax-common, "
-                          "metax-spec) or a path; 'auto' picks the detected backend's lists "
-                          "(nvidia: hopper-common; metax: metax-common + metax-spec); repeatable")
+                     help="operator list under ops/ (e.g. hopper-common, ppu-common, "
+                          "ppu-spec, metax-common, metax-spec) or a path; 'auto' picks the "
+                          "detected backend's lists (nvidia: hopper-common; thead: "
+                          "ppu-common + ppu-spec; metax: metax-common + metax-spec); repeatable")
     sel.add_argument("--repos", nargs="*", default=None, choices=list(REPOS),
                      help="restrict --all to these repos (default: all)")
     sel.add_argument("--dismiss", type=Path, default=OPS_DIR / "dismiss.txt",
@@ -407,9 +410,20 @@ def visible_gpus(arg: Optional[str], backend=None) -> List[str]:
 
 def _smi(args: List[str]) -> Optional[str]:
     if backends.current().vendor != "nvidia":
-        return None  # nvidia-smi query; MetaX has _mxsmi below
+        return None  # nvidia-smi query; MetaX has _mxsmi, PPU has _ppusmi below
     try:
         return subprocess.run(["nvidia-smi", *args], text=True, capture_output=True,
+                              timeout=30, check=True).stdout
+    except Exception:
+        return None
+
+
+def _ppusmi(args: List[str]) -> Optional[str]:
+    """ppu-smi output on PPU, or None when it cannot be queried."""
+    if backends.current().vendor != "thead":
+        return None
+    try:
+        return subprocess.run(["ppu-smi", *args], text=True, capture_output=True,
                               timeout=30, check=True).stdout
     except Exception:
         return None
@@ -492,13 +506,30 @@ def parse_gpus(text: str) -> Dict[str, Tuple[str, int]]:
 
 def parse_compute_apps(text: str, uuid: str) -> List[str]:
     """Processes of `nvidia-smi --query-compute-apps=gpu_uuid,pid,process_name,used_memory
-    --format=csv,noheader,nounits` that run on the GPU with this uuid."""
+    --format=csv,noheader,nounits` (or the ppu-smi equivalent) that run on the GPU with
+    this uuid."""
     out = []
     for line in text.splitlines():
         parts = [x.strip() for x in line.split(",")]
         if len(parts) >= 4 and parts[0] == uuid:
-            out.append(f"pid {parts[1]} {parts[2]} ({parts[3]} MiB)")
+            name = f" {parts[2]}" if parts[2] else ""
+            out.append(f"pid {parts[1]}{name} ({parts[3]} MiB)")
     return out
+
+
+def _thead_gpu_users(gpu: str) -> Optional[List[str]]:
+    gpus = _ppusmi(["--query-ppu=index,uuid,memory.used",
+                    "--format=csv,noheader,nounits", "-i", gpu])
+    apps = _ppusmi(["--query-compute-apps=uuid,pid,process_name,used_memory",
+                    "--format=csv,noheader,nounits", "-i", gpu])
+    info = parse_gpus(gpus).get(gpu) if gpus else None
+    if info is None or apps is None:
+        return None
+    uuid, used = info
+    procs = parse_compute_apps(apps, uuid)
+    if not procs and used >= BUSY_MEMORY_MIB:
+        procs = [f"{used} MiB in use by processes not visible here"]
+    return procs
 
 
 def gpu_users(gpu: str) -> Optional[List[str]]:
@@ -507,6 +538,8 @@ def gpu_users(gpu: str) -> Optional[List[str]]:
     vendor's tool cannot tell."""
     if backends.current().vendor == "metax":
         return _metax_gpu_users(gpu)
+    if backends.current().vendor == "thead":
+        return _thead_gpu_users(gpu)
     # -i asks about this GPU only: a query over all GPUs of a busy 8-GPU box takes
     # several seconds, and it is made before every run.
     gpus = _smi(["--query-gpu=index,uuid,memory.used", "--format=csv,noheader,nounits", "-i", gpu])

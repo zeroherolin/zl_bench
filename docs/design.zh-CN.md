@@ -23,6 +23,7 @@ zl_bench 如何从 FlagGems benchmark 得到可比的数字，以及解读时要
 |---|---|---|
 | `python/parallel_warmup.py` | 设 `PARALLEL_WARMUP_GPUS=N` 时把 autotune sweep 放到 N 张可见设备上（见[多卡并行 sweep](#多卡并行-sweep)） | 无需关闭：不设该变量即不起作用 |
 | `python/seed.py` | 固定 random、numpy、torch 的种子，数据相关算子（sort、topk 等）的输入逐字节一致 | 不关 |
+| `python/vendor_compat.py` | 在 PPU 上弥合平台栈缺口：禁用 ACDNN 拒绝的 torch cuDNN RNN flatten 调用，让输出变体的 RNN 探测在 `flag_gems.use_gems()` 下重试，把丢失 autograd 的厂商覆盖算子（`mv`、`renorm`、`bmm`、`repeat`、`index_copy`、`nanmedian`、`_unsafe_masked_index_put_accumulate`）在启用梯度时路由到 FlagGems 通用实现，并让 `linalg_cholesky` 对原生 `cholesky_ex` 的委托不被 `use_gems()` 接管 | 不关 |
 | `python/shape_override.py` | 让 shape yaml 优先于绕开它的上游代码，在日志里写明每个 benchmark 的 shape 来源，并标记没有测到文件中 shape 的运行（见 [shape 覆盖](#shape-覆盖)） | 不关 |
 | `python/autotune_record.py` | record 或 replay Triton autotune 与 libtuner 的选择（见[为什么要 replay](#为什么要-replay)） | 不关 |
 | `python/graph_timing.py` | 设备 API 有 graph capture 时用预热后的 graph 计时，否则保留后端自适应的 `do_bench`；已知不能 capture 的算子（`phase=unsupported`）与 capture 失败时回退并打标记（见[计时](#计时)）；同时为 `mode=cudagraph` 条目包装上游 `do_bench_cudagraph` 的计时范围 | 需要与别人的普通 `do_bench` 数字对齐时 |
@@ -52,21 +53,23 @@ zl_bench 跟随已安装的 FlagTree / FlagGems 组合所选的后端，而不�
 
 - **设备层（`backends.py`）。** 探测顺序与上游一致，同时识别 `FLAGTREE_BACKEND` 与 `torch.version.maca`；`current()` 每个进程只探测一次，每个厂商带有规范的平台名称。其余代码不直接写厂商 API，只通过统一接口读取 `device_count`、`is_available`、`synchronize`、`empty_cache` 和 graph 类（`CUDAGraph`、`MUSAGraph`），通过 `visible_tokens` / `pin_env` 读取和绑定可见性变量；离线编译 worker 会把所有目标平台的可见性变量清空。
 - **计时与随机种子。** `graph_timing` 只在设备 API 同时提供 `graph` 与 graph 类时使用 graph capture；否则保留原后端自适应的 `triton.testing.do_bench`（仍用 `timing_scope` 包装）。kernel 模式不显式传 `--mode`，由上游使用 kernel 默认值，不能使用 graph 的 benchmark 可自行选择 operator（`triton_ihc_pre`）。列表条目指定 `mode=cudagraph` 时使用的上游 `triton.testing.do_bench_cudagraph` 也会用 `timing_scope` 包装，使启动仍归属到结果行。`seed` 在设备 API 提供 `manual_seed_all` 时调用它。
-- **调度。** `run_batch`、`ab_run`、`parallel_warmup` 绑卡时把该厂商的所有可见性变量设成同一个 token；读取继承的分片 token 时取第一个已设置的变量。空闲探测在 NVIDIA 用 `nvidia-smi`，在 MetaX 用 `mx-smi`（`-i <gpu> --show-process/--show-memory`）；其他目标平台打印一次警告后继续。
+- **调度。** `run_batch`、`ab_run`、`parallel_warmup` 绑卡时把该厂商的所有可见性变量设成同一个 token；读取继承的分片 token 时取第一个已设置的变量。空闲探测在 NVIDIA 用 `nvidia-smi`（`-i <gpu> --query-gpu/--query-compute-apps`），在 PPU 用 `ppu-smi`（`-i <gpu> --query-ppu/--query-compute-apps`），在 MetaX 用 `mx-smi`（`-i <gpu> --show-process/--show-memory`）；其他目标平台打印一次警告后继续。
 - **IR 产物。** 编译监听把 `metadata_group` 的 stage 顺序写入 `__constexprs.json` 旁注（Triton 的 cache group 文件和文件名推断作为回退）。主 IR 是 `ttir` 之后的第一个 stage；后端直接降到二进制时主 IR 就是 `ttir`，最终产物是最后一个 stage。`ir_dump` 写出 `ir/<shape>/<kernel>/<名称>.<主 IR 扩展名>` 以及所有平台通用的 `ttir/`。`binary_id` 对 little-endian ELF64 镜像（cubin、hsaco 等）去掉调试段后取摘要，其他容器按整文件取摘要；`LAUNCH_META` 汇总各目标平台的启动器字段。
 - **门控。** `ir_gate` 从记录的 metadata 读取 target，调用后端的 `add_stages` 得到 stage 名称，按 stage 逐个比较摘要与最终二进制（`--stage binary`），或只比较主 IR（`--stage ir`）。`collect` 同时兼容当前的 `ir/` 与旧的 `ttgir/` 记录。
 - **shape。** shape 集除仓库限定外还支持厂商（`metax:`）与仓库@厂商（`vllm@mthreads:`）限定；只有集合确实使用厂商限定时才探测当前厂商。
-- **范围与限制。** 五款目标平台为 NVIDIA Hopper、PPU ZW810E、MTT S5000、MetaX C550 与 HCU BW1000。上述路径已在本仓库中于 NVIDIA Hopper 与 MetaX C550 上验证；PPU ZW810E、MTT S5000 与 HCU BW1000 已在 `backends.py` 中接入，等待在对应机器上验证。自带的 shape 集由各目标平台共用；某平台不能用的 shape 用厂商限定的条目补充。
+- **范围与限制。** 五款目标平台为 NVIDIA Hopper、PPU ZW810E、MTT S5000、MetaX C550 与 HCU BW1000。上述路径已在本仓库中于 NVIDIA Hopper、PPU ZW810E 与 MetaX C550 上验证；MTT S5000 与 HCU BW1000 已在 `backends.py` 中接入，等待在对应机器上验证。自带的 shape 集由各目标平台共用；某平台不能用的 shape 用厂商限定的条目补充。
 
 ## 算子列表
 
-`ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台和测试路径区分算子测试，条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`，可选 `mode=cudagraph`）。shape 集在各目标平台共用，只是测试选择不同。`--op-list NAME`（可重复）选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，MetaX C550 走 `metax-common` 加 `metax-spec`。
+`ops/hopper-common.txt`、`ops/ppu-common.txt`、`ops/ppu-spec.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台和测试路径区分算子测试，条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`，可选 `mode=cudagraph`）。shape 集在各目标平台共用，只是测试选择不同。`--op-list NAME`（可重复）选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，PPU ZW810E 走 `ppu-common` 加 `ppu-spec`，MetaX C550 走 `metax-common` 加 `metax-spec`。
 
 - `hopper-common`：NVIDIA Hopper 的通用 benchmark 路径，即固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项，以及限定到其他平台（其他厂商或非 CUDA 设备）或在 NVIDIA Hopper 上静态条件必然 skip 的测试。
 - `metax-common`：MetaX 上可测的通用路径，由固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项和 `metax-spec` 专用测试，再去掉上游 FlagGems-vllm 为 MetaX 排除的 benchmark 文件（`_METAX_EXCLUDED_BENCHMARKS`）、FlagGems 的 MetaX `op_black_list.yaml` 算子，以及每个收集到的用例在 MetaX 上都会 skip 的测试。最后一项同时覆盖 pytest skip 标记（其他厂商/设备条件、缺失的可选依赖或能力检查）以及测试函数或辅助函数中的运行时 `pytest.skip`（如已安装 vLLM 缺少入口、仅支持 torchrun 的 fixture）。只有部分用例被跳过的测试保留在列表中；只在 MetaX 上运行、在 NVIDIA 上不跑的测试也保留。黑名单按算子名匹配而不是任意前缀，因此 `nll_loss2d_forward/backward`、`std_dim`、`upsample_bicubic2d_aa_backward` 等可测变体仍然保留。在 MetaX 全量单 shape 筛查中确认失败的算子按原因记入 `ops/dismiss.txt`（`vendor=metax`），并从 `metax-common` 移除，待工具链变化后复核。
+- `ppu-common`：PPU 上可测的通用路径，由固定 commit 清单去掉无条件 skip、未收集、`ops/dismiss.txt` 排除项和 `ppu-spec` 专用测试，再去掉每个收集到的用例在 PPU 上都会 skip 的测试（pytest skip 标记与测试函数或辅助函数中的运行时 `pytest.skip`）。只有部分用例被跳过的测试保留在列表中。在 PPU 全量单 shape 筛查中确认失败的算子按原因记入 `ops/dismiss.txt`（`vendor=thead`），并从 `ppu-common` 移除，待工具链变化后复核。
+- `ppu-spec`：PPU 专用测试（按厂商 gate 或命名），包括 FlagGems 的 `test_mm_w8a8_int8_thead`，以及 FlagGems-vllm 的 `test_megapreattention_ppu`、`test_fused_norm_rope_thead` benchmark、`test_perf_try_low_latency_gemm_thead_vs_h100` 与旧版 QSA attention benchmark。在 PPU 后端上通过 `--op-list auto` 与 `ppu-common` 一起运行。
 - `metax-spec`：MetaX 专用测试（按厂商 gate 或命名），包括 FlagGems 的 `test_layernorm`、`test_metax_paged_index_put_benchmark`、`test_metax_linear_tuning_policy` 以及 FlagGems-vllm 的 MetaX fused-norm-rope / top-k / low-latency benchmark。在 MetaX 后端上通过 `--op-list auto` 与 `metax-common` 一起运行。
 
-环境前置条件通过接入修复而不是剔除算子：`run_pytest.py` 在调用方未设置时把 `FLAGGEMS_FNR_BASE_DATA` 指向源码里的 `benchmark/base_data/fused_norm_rope_h100.json`，并为 `mamba_mixer2` 传入源码里的 `benchmark/base_data/mamba_mixer2_h100.json` 作为 `--base-data`（MetaX 本来就会自动选择同一份记录）；`LayernormBenchmark` 优先使用类名 shape 键而不是共享的 `layer_norm` op_name 键。列表条目可以要求上游 `--mode cudagraph`（`metax_linear_tuning_policy` 需要）。`perf_try_low_latency_gemm_metax_vs_base` 仍依赖不属于上游源码的 optest 外部记录（`FLAGGEMS_LLG_BASE_DATA`，默认 `/home/zhangbin/optest/data/op_vllm_perf_baseline.json`），文件不存在时会 skip。
+环境前置条件通过接入修复而不是剔除算子：`run_pytest.py` 在调用方未设置时把 `FLAGGEMS_FNR_BASE_DATA` 指向源码里的 `benchmark/base_data/fused_norm_rope_h100.json`，并为 `mamba_mixer2` 传入源码里的 `benchmark/base_data/mamba_mixer2_h100.json` 作为 `--base-data`（MetaX 本来就会自动选择同一份记录）；`LayernormBenchmark` 优先使用类名 shape 键而不是共享的 `layer_norm` op_name 键。列表条目可以要求上游 `--mode cudagraph`（`metax_linear_tuning_policy` 需要）。`perf_try_low_latency_gemm_metax_vs_base` 与 `perf_try_low_latency_gemm_thead_vs_h100` 仍依赖不属于上游源码的 optest 外部记录（`FLAGGEMS_LLG_BASE_DATA`，默认 `/home/zhangbin/optest/data/op_vllm_perf_baseline.json`），文件不存在时会 skip。
 
 `ops/dismiss.txt` 供 `run_batch.py --all` 使用，条目与算子列表一样采用 `[repo:]op[@op_file]` 格式，并可在行尾加 `vendor=<平台>`：不加时对所有平台生效，`vendor=<名称>`（名称取自 `backends.SPECS`）只在探测到的平台匹配时生效。例如 `main:glu@glu vendor=metax` 会在 MetaX C550 上跳过，但在 NVIDIA Hopper 上仍会运行。带 `@op_file` 的条目只匹配该清单文件，不带时按算子名匹配所有文件。加载列表时未知的仓库、厂商或选项会报错。
 
@@ -121,7 +124,7 @@ capture 耗时与 graph 里的调用次数成正比，而有些算子每次调�
 
 ### 回退到 do_bench
 
-有些算子无法 capture：host 同步、动态显存分配、autograd backward、不合法的流操作等，以及预热前就跳过的已知驱动/编译器风险项（`_NO_GRAPH_OPS`，目前是 CUDA 13/torch 2.11 下 graph replay 会 segfault 的 `cudnn_ctc_loss`；`_NO_GRAPH_OPS_BY_VENDOR` 另列出 capture 会 abort 或被流拒绝的 MetaX 算子）。它们改用普通 `do_bench` 计时，`run.log` 里记一条 `BENCHMARK_DIRECT_NO_GRAPH op=... phase=... reason=...`，`phase` 是拒绝 graph 计时的步骤（`unsupported`、`host_sync` 或 `capture`）。（旧日志里的 `BENCHMARK_DIRECT_NO_CUDAGRAPH` 同样能解析。）调用本身就失败（发生在 warmup 阶段、还没开始 capture）不属于这种情况，它像在 `do_bench` 下一样直接抛出：autotuner 对 sweep 里的每个 config 都通过 `do_bench` 计时，抛异常的直接丢弃（shared memory 超出设备上限、编译失败），在那里回退只会把每个被拒的 config 再跑一次，还把它报告成一次无法 capture 的测量。以下措施保证回退可用：
+有些算子无法 capture：host 同步、动态显存分配、autograd backward、不合法的流操作等，以及预热前就跳过的已知驱动/编译器风险项（`_NO_GRAPH_OPS`，目前是 CUDA 13/torch 2.11 下 graph replay 会 segfault 的 `cudnn_ctc_loss`；`_NO_GRAPH_OPS_BY_VENDOR` 另列出 capture 会 abort 或被流拒绝的 MetaX 算子、capture 会让流失效或 abort 的 PPU ACDNN RNN/GRU 算子，以及 graph replay 会挂起的 PPU nested tensor 算子）。它们改用普通 `do_bench` 计时，`run.log` 里记一条 `BENCHMARK_DIRECT_NO_GRAPH op=... phase=... reason=...`，`phase` 是拒绝 graph 计时的步骤（`unsupported`、`host_sync` 或 `capture`）。（旧日志里的 `BENCHMARK_DIRECT_NO_CUDAGRAPH` 同样能解析。）调用本身就失败（发生在 warmup 阶段、还没开始 capture）不属于这种情况，它像在 `do_bench` 下一样直接抛出：autotuner 对 sweep 里的每个 config 都通过 `do_bench` 计时，抛异常的直接丢弃（shared memory 超出设备上限、编译失败），在那里回退只会把每个被拒的 config 再跑一次，还把它报告成一次无法 capture 的测量。以下措施保证回退可用：
 
 - **host 同步在 capture 前查出。** 与 host 同步的调用（`tensor.item()`、`nonzero`、device 到 host 的拷贝）永远无法 capture。在设备 API 的 `set_sync_debug_mode("error")`（若提供）下运行一次即可查出，不必启动 capture，测量直接走 `do_bench`（`phase=host_sync`）。
 - **释放失败 capture 的显存。** 中途失败的 capture 会让它的 graph 和私有显存池留在循环引用里，直到垃圾回收运行；输入有几十 GiB 时，几个这样的显存池就会让下一次测量显存不足。插件在回退前先回收并清空缓存。capture 显存不足时，改为每张 graph 一次调用重试一次（`GRAPH_OOM_RETRY`），仍用 graph replay 计时。
@@ -205,7 +208,7 @@ A、B 在同一张卡上紧挨着运行，抵消卡间偏差（同一台机器�
 
 1. **在 `set_shapes()` 里写死 shape**（如 `fused_marlin_moe_*`）：包装在 `set_shapes()` 之后运行的 `Benchmark.init_user_config`，把 yaml 的 shape 放回去。子类自己的 `init_user_config` 只给 `self.shapes` 赋值而从不读取它时（`adaptive_max_pool3d`、`beam_search_score`）也同样处理：不管 yaml 给了什么，它留下的都是写死的。读取 `self.shapes` 的则是在对 yaml 给的 shape 做筛选或校验，不去动它。Case API 的 benchmark 遍历 `self.shapes`，同样被覆盖到。子类在读取 yaml 后统一了 shape 维数时（BLAS 的 (B, M, N, K) ↔ (M, N, K)）不做覆盖，判断依据是两边各自维数一致但互不相同；benchmark 自身 shape 与 yaml 条目 schema 不匹配时也不覆盖。在 `set_shapes()` 读取 yaml 时遇到非数值配置 shape 会使上游反向 shape 上限（`MAX_BACKWARD_ELEMENTS`）崩溃的，包装层跳过该计算并在之后用安全的预算判断重新应用。FlagGems 的 MetaX 测试 `LayernormBenchmark` 的 op_name 同样是 `layer_norm`，但它从类名键读取 `(input_shape, normalized_shape, eps)` 三元组，因此该类比共享的 op_name 键优先（`_CLASS_ENTRY_FIRST`）。
 2. **`get_input_iter` 里写死了列表、完全不读 `self.shapes`**（conv padding、pool、nll、scaled_softmax 等族）：按 yaml 的每个 shape，经该类标准的 `input_fn(shape, dtype, device)` 生成输入。没有这种 `input_fn` 的类保持不变。
-3. **特殊的输入构造**，按类名注册：`UpsampleBicubic2dAaBackwardBenchmark` 和 `FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark` 用配置表或 `TestParam` 对象构造输入；`CutlassScaledMMPerfKit` 从一个 (M, N, K) 列表中抽样 case，替换的是这个列表，量化模式的组合保持上游定义。这些依赖上游内部实现，不匹配时表现为 benchmark 失败，而不是悄悄换了输入。
+3. **特殊的输入构造**，按类名注册：`UpsampleBicubic2dAaBackwardBenchmark`、`UpsampleBilinear2dAaBackwardBenchmark` 和 `FusedDeepseekV4QnormRopeKVRopeQuantInsertBenchmark` 用配置表或 `TestParam` 对象构造输入；`CutlassScaledMMPerfKit` 从一个 (M, N, K) 列表中抽样 case，替换的是这个列表，量化模式的组合保持上游定义。这些依赖上游内部实现，不匹配时表现为 benchmark 失败，而不是悄悄换了输入。
 
 完全不读 shape 的 benchmark，如按 case 参数化的 `scaled_mm_benchmark`，始终跑内置 shape。
 

@@ -9,7 +9,7 @@
 [![Built on FlagGems-vllm](https://img.shields.io/badge/built%20on-FlagGems--vllm-0969DA)](https://github.com/flagos-ai/FlagGems-vllm)
 [![Tests: pytest](https://img.shields.io/badge/tests-pytest-0A9EDC?logo=pytest&logoColor=white)](unittest)
 [![Backend: NVIDIA Hopper](https://img.shields.io/badge/Backend-NVIDIA%20Hopper-76B900?logo=nvidia&logoColor=white)](#环境要求与安装)
-[![Backend: PPU ZW810E (pending)](https://img.shields.io/badge/Backend-PPU%20ZW810E%20%28pending%29-d95926)](#环境要求与安装)
+[![Backend: PPU ZW810E](https://img.shields.io/badge/Backend-PPU%20ZW810E-d95926)](#环境要求与安装)
 [![Backend: MTT S5000 (pending)](https://img.shields.io/badge/Backend-MTT%20S5000%20%28pending%29-199e70)](#环境要求与安装)
 [![Backend: MetaX C550](https://img.shields.io/badge/Backend-MetaX%20C550-c98500)](#环境要求与安装)
 [![Backend: HCU BW1000 (pending)](https://img.shields.io/badge/Backend-HCU%20BW1000%20%28pending%29-9085e9)](#环境要求与安装)
@@ -27,7 +27,7 @@ zl_bench 是面向 [FlagGems](https://github.com/flagos-ai/FlagGems) 与 [FlagGe
 - **IR 与编译差异门控。** 每次运行按 shape 保存主 IR 和用于离线重编译的 ttir；`ir_gate.py` 只重编译编译器改动触及的变体。
 - **统计 A/B 与批量筛查。** 同一设备上交替多轮测量并逐行判定；批量驱动支持分片、超时、重试和续跑。
 - **shape 由 yaml 控制。** 一份 yaml 决定所有 benchmark 的 shape，包括写死 shape 的 benchmark。
-- **按平台的算子列表。** `ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 区分通用 benchmark 路径与 MetaX C550 特化测试；shape 在各目标平台共用。
+- **按平台的算子列表。** `ops/hopper-common.txt`、`ops/ppu-common.txt`、`ops/ppu-spec.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 区分通用 benchmark 路径与 PPU、MetaX C550 特化测试；shape 在各目标平台共用。
 
 实现原理与设计细节见 [docs/design.zh-CN.md](docs/design.zh-CN.md)。
 
@@ -41,7 +41,7 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | FlagGems-vllm | [`8894e314`](https://github.com/flagos-ai/FlagGems-vllm/commit/8894e314) | 2026-12-17 | `flagos-ai/FlagGems-vllm` main |
 | FlagTree | [`c6dac326c`](https://github.com/flagos-ai/FlagTree/commit/c6dac326c) | 2026-12-17 | `flagos-ai/FlagTree` main |
 
-验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。两个环境都已完成全量单 shape 筛查；在固定版本栈上仍失败的算子保留在 `ops/dismiss.txt`（`vendor=nvidia` 对应 vLLM 0.20.2 接口缺口，`vendor=metax` 对应 MetaX/FlagTree/torch/vLLM 限制），待条件变化后复核。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
+验证环境：NVIDIA Hopper（`H20-3e`；CUDA 13.0、PyTorch 2.11.0、Python 3.12、vLLM 0.20.2）、PPU ZW810E（PPU SDK 2.1.0、PyTorch 2.10.0+v0.1.0.ppu2.1.0、Python 3.12、vLLM 0.20.1+v0.1.0.ppu2.1.0）与 MetaX C550（MACA 3.7.0.38、PyTorch 2.8.0+metax3.7.0.7、Python 3.12、vLLM 0.20.0）。这些环境都已完成全量单 shape 筛查；在固定版本栈上仍失败的算子保留在 `ops/dismiss.txt`（`vendor=nvidia` 对应 vLLM 0.20.2 接口缺口，`vendor=thead` 对应 PPU/FlagTree/torch/vLLM 限制，`vendor=metax` 对应 MetaX/FlagTree/torch/vLLM 限制），待条件变化后复核。换用上游版本后先刷新算子清单和 shape 集（见[跟进上游更新](#跟进上游更新)）。
 
 ## 环境要求与安装
 
@@ -50,12 +50,12 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | 平台 | 上游厂商键 | 验证状态 |
 |---|---|---|
 | NVIDIA Hopper | `nvidia` | 已在 `H20-3e` 验证 |
-| PPU ZW810E | `thead` | 待适配 |
+| PPU ZW810E | `thead` | 已在 `PPU-ZW810E` 验证 |
 | MTT S5000 | `mthreads` | 待适配 |
 | MetaX C550 | `metax` | 已验证 |
 | HCU BW1000 | `hygon` | 待适配 |
 
-  空闲探测支持 NVIDIA（`nvidia-smi`）与 MetaX（`mx-smi`）；其他目标平台打印一次警告后继续。
+  空闲探测支持 NVIDIA（`nvidia-smi`）、PPU（`ppu-smi`）与 MetaX（`mx-smi`）；其他目标平台打印一次警告后继续。
 - Python 3.10+、PyTorch，以及 FlagTree 构建的 Triton 3.6。
 - FlagGems 和/或 FlagGems-vllm 源码。
 
@@ -77,7 +77,7 @@ pip install -e FlagGems-vllm --no-deps
 
 ## 快速开始
 
-先确认设备空闲（NVIDIA 上为 `nvidia-smi`，MetaX 上为 `mx-smi`），再以 record 模式跑一个算子：
+先确认设备空闲（NVIDIA 上为 `nvidia-smi`，PPU 上为 `ppu-smi`，MetaX 上为 `mx-smi`），再以 record 模式跑一个算子：
 
 ```bash
 cd zl_bench
@@ -156,7 +156,8 @@ python python/ab_compare.py runs/ab_dev --gate runs/gate_dev -v --csv runs/ab_de
 
 ```bash
 python python/run_batch.py --all --gpus 0,1,2,3,4,5,6,7 --dtypes bfloat16
-python python/run_batch.py --op-list auto --gpus 0,1                       # nvidia: hopper-common; metax: metax-common + metax-spec
+python python/run_batch.py --op-list auto --gpus 0,1                       # nvidia: hopper-common; thead: ppu-common + ppu-spec; metax: metax-common + metax-spec
+python python/run_batch.py --op-list ppu-common --op-list ppu-spec
 python python/run_batch.py --op-list metax-common --op-list metax-spec
 python python/run_batch.py --ops softmax vllm:fused_marlin_moe_w4a16_mxfp4 nextafter_@nextafter_
 python python/run_batch.py --ops-file my_ops.txt --shape-file shape/all_ops_multi.yaml
@@ -167,8 +168,8 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - 每个算子独立进程、独立目录。`--op-timeout` 默认 1800 秒；失败和信号终止最多重试两次；`--resume` 复用 PASS/SKIP 算子。
 - 使用 `--dtypes` 时，不支持的 dtype 会去掉过滤重跑；没有 SUCCESS 行的其他失败会做一次不限 dtype 的救援重跑。
 - `ops_status.csv` 备注统计 `no_graph_rows`、`replay_fallback`、`graph_oom_retry`，并标记 `shape_keys_unused` / `ir_dump_failed`。
-- NVIDIA 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
-- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；MetaX `auto` 1901）。
+- NVIDIA、PPU 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
+- 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；PPU `auto` 2044；MetaX `auto` 1901）。
 
 ### 多设备并行 autotune sweep
 
@@ -199,7 +200,7 @@ sweep 在 N 张可见设备上并行，测量仍在一张设备上串行。分�
 
 ### 算子列表
 
-`ops/hopper-common.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台的测试路径列出算子测试。条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`），可在行尾加 `mode=cudagraph`（`main:metax_linear_tuning_policy@linear` 使用）。`--op-list NAME`（可重复）从 `ops/` 中选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，MetaX C550 走 `metax-common` 加 `metax-spec`。shape 集在各目标平台共用。
+`ops/hopper-common.txt`、`ops/ppu-common.txt`、`ops/ppu-spec.txt`、`ops/metax-common.txt` 与 `ops/metax-spec.txt` 按平台的测试路径列出算子测试。条目格式与 `--ops-file` 相同（`[repo:]op[@op_file]`），可在行尾加 `mode=cudagraph`（`main:metax_linear_tuning_policy@linear` 使用）。`--op-list NAME`（可重复）从 `ops/` 中选择列表，`--op-list auto` 按探测到的平台选择：NVIDIA Hopper 走 `hopper-common`，PPU ZW810E 走 `ppu-common` 加 `ppu-spec`，MetaX C550 走 `metax-common` 加 `metax-spec`。shape 集在各目标平台共用。
 
 ### shape 集
 

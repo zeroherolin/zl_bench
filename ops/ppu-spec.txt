@@ -1,0 +1,14 @@
+# ppu-spec: PPU-specific operator tests
+# One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
+# Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
+# PPU-only tests (vendor-gated or named); ppu-common/hopper-common/metax-common do not contain them.
+# perf_try_low_latency_gemm_thead_vs_h100 needs the external optest baseline recording
+# (FLAGGEMS_LLG_BASE_DATA, default /home/zhangbin/optest/data/op_vllm_perf_baseline.json);
+# it skips when that file is absent.
+
+main:mm_w8a8_int8_thead@mm_w8a8_int8
+vllm:megapreattention_ppu@megapreattention
+vllm:perf_fused_norm_rope_thead@fused_norm_rope_thead
+vllm:perf_fused_norm_rope_thead_fp8_cache@fused_norm_rope_thead
+vllm:perf_try_low_latency_gemm_thead_vs_h100@try_low_latency_gemm
+vllm:sparse_attention_perf@qsa_attention
