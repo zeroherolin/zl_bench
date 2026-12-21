@@ -1,0 +1,13 @@
+# mthreads-spec: MTT-specific operator tests
+# One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
+# Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
+# MTT-only tests (vendor-gated); the common lists do not contain them.
+# perf_fused_norm_rope_mthreads_vs_h100, perf_fused_norm_rope_fp8_cache_mthreads_vs_h100
+# and perf_try_low_latency_gemm_mthreads need the external optest baseline recording
+# (FLAGGEMS_OPTEST_BASE_DATA / FLAGGEMS_LLG_BASE_DATA, default
+# /home/zhangbin/optest/data/op_vllm_perf_baseline.json); they skip when it is absent.
+
+vllm:perf_deep_gemm_fp8_o_proj_mthreads_vs_h100@deep_gemm_fp8_o_proj
+vllm:perf_fused_norm_rope_mthreads_vs_h100@fused_norm_rope
+vllm:perf_fused_norm_rope_fp8_cache_mthreads_vs_h100@fused_norm_rope
+vllm:perf_try_low_latency_gemm_mthreads@try_low_latency_gemm

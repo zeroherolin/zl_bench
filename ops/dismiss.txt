@@ -325,3 +325,22 @@ vllm:mamba_mixer2_032@mamba_mixer2 vendor=thead
 vllm:perf_bmm_w8a8_int8@bmm_w8a8 vendor=thead
 # prints its own summary, no BenchmarkResult rows (same as MetaX)
 vllm:run_kda_projection_overlap@run_kda_projection_overlap vendor=thead
+
+# ==== MTT S5000 full single-shape screen (vendor=mthreads)
+# Confirmed with run_batch.py on the pinned commits; entries here are MTT-stack limits.
+
+# installed mate 0.2.0 lacks the newer flashmla API used by the benchmark
+# (get_mla_metadata(q=..., topk_length=...) / flash_mla_with_kvcache(attn_sink=..., extra_k_cache=...))
+vllm:flash_mla_sparse_fwd_w8a8@flash_mla_sparse_fwd_w8a8 vendor=mthreads
+# mate.gdn_prefill is absent from the installed mate 0.2.0
+vllm:gdn_w8a16@gdn_w8a16 vendor=mthreads
+# mate.deep_gemm.fp8_einsum is absent from the installed mate 0.2.0
+vllm:perf_fp8_einsum_gems_vs_vllm@fp8_einsum vendor=mthreads
+# installed vLLM 0.20.3.dev0 lacks vllm.models
+vllm:kda_recoverssm_verify@kda_recoverssm_verify vendor=mthreads
+vllm:quantize_and_insert_k_cache@quantize_and_insert_k_cache vendor=mthreads
+# root conftest requires vLLM 0.32.0+musa; installed is 0.20.3.dev0+gbc150f502
+vllm:mamba_mixer2@mamba_mixer2 vendor=mthreads
+vllm:mamba_mixer2_032@mamba_mixer2 vendor=mthreads
+# prints its own summary, no BenchmarkResult rows (same as MetaX and PPU)
+vllm:run_kda_projection_overlap@run_kda_projection_overlap vendor=mthreads

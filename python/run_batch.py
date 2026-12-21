@@ -216,6 +216,7 @@ def load_dismiss(path: Path, vendor: Optional[str] = None) -> Set[DismissEntry]:
 BACKEND_OP_LISTS = {
     "nvidia": ("hopper-common",),
     "thead": ("ppu-common", "ppu-spec"),
+    "mthreads": ("mthreads-common", "mthreads-spec"),
     "metax": ("metax-common", "metax-spec"),
 }
 
@@ -363,9 +364,11 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
                      help="file with one [repo:]op[@op_file] per line, # comments")
     sel.add_argument("--op-list", action="append", default=None, metavar="NAME",
                      help="operator list under ops/ (e.g. hopper-common, ppu-common, "
-                          "ppu-spec, metax-common, metax-spec) or a path; 'auto' picks the "
-                          "detected backend's lists (nvidia: hopper-common; thead: "
-                          "ppu-common + ppu-spec; metax: metax-common + metax-spec); repeatable")
+                          "ppu-spec, mthreads-common, mthreads-spec, metax-common, "
+                          "metax-spec) or a path; 'auto' picks the detected backend's "
+                          "lists (nvidia: hopper-common; thead: ppu-common + ppu-spec; "
+                          "mthreads: mthreads-common + mthreads-spec; metax: metax-common "
+                          "+ metax-spec); repeatable")
     sel.add_argument("--repos", nargs="*", default=None, choices=list(REPOS),
                      help="restrict --all to these repos (default: all)")
     sel.add_argument("--dismiss", type=Path, default=OPS_DIR / "dismiss.txt",

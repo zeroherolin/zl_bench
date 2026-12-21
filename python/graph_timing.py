@@ -5,14 +5,15 @@ loaded but before any benchmark calls it. The device backend comes from
 `backends`:
 
 - backends whose torch device API exposes graph capture (`torch.cuda.CUDAGraph`
-  on NVIDIA, MetaX, PPU and Hygon, `torch.musa.MUSAGraph` on MTT) are timed in
-  a captured graph: synchronize, warm fn up for the caller's warmup budget
-  (_warmup_before_capture), reject calls that synchronize with the host
-  (_find_host_sync), then replay a graph of n back-to-back calls 10 times and
-  take the median (_graph_bench). At most GRAPH_MAX_CALLS calls go into one
-  graph; larger counts replay the graph several times per sample; an
-  out-of-memory capture is retried with one call per graph.
-- backends without graph capture keep the backend-aware
+  on NVIDIA, MetaX, PPU and Hygon) are timed in a captured graph: synchronize,
+  warm fn up for the caller's warmup budget (_warmup_before_capture), reject
+  calls that synchronize with the host (_find_host_sync), then replay a graph
+  of n back-to-back calls 10 times and take the median (_graph_bench). At most
+  GRAPH_MAX_CALLS calls go into one graph; larger counts replay the graph
+  several times per sample; an out-of-memory capture is retried with one call
+  per graph.
+- backends without graph capture, and vendors whose capture is unusable on the
+  installed stack (MTT's `torch.musa.MUSAGraph`), keep the backend-aware
   `triton.testing.do_bench`, wrapped only so its launches are marked as the
   measured region (timing_scope).
 
@@ -80,6 +81,16 @@ _NO_GRAPH_OPS_BY_VENDOR = {
         "quantized_max_pool2d": "capture fails (Memobj map already has an entry)",
         "quantized_max_pool2d_out": "capture fails (Memobj map already has an entry)",
     },
+}
+
+
+# Vendors whose torch device API exposes a graph class but whose capture cannot
+# be used for timing on the installed stack.
+_NO_GRAPH_VENDORS = {
+    "mthreads": (
+        "MUSA capture fails on autograd and host-syncing ops and leaves the "
+        "allocator/stream capture state stuck, so the fallback cannot run"
+    ),
 }
 
 
@@ -485,7 +496,8 @@ def pytest_configure(config):
     _BACKEND = backends.current()
     _ORIGINAL_DO_BENCH = triton.testing.do_bench
     _wrap_cudagraph_timing(triton.testing)
-    if _BACKEND.graphs_supported():
+    disabled = _NO_GRAPH_VENDORS.get(_BACKEND.vendor)
+    if _BACKEND.graphs_supported() and disabled is None:
         triton.testing.do_bench = _patched_do_bench
         print(f"{tag('[graph-timing-plugin]')} triton.testing.do_bench → graph timing "
               f"on {_BACKEND} "
@@ -497,5 +509,10 @@ def pytest_configure(config):
                   file=sys.stderr, flush=True)
         return
     triton.testing.do_bench = _plain_do_bench
-    print(f"{tag('[graph-timing-plugin]')} {_BACKEND} has no graph capture API; "
-          "triton.testing.do_bench kept (measurements still tracked)", file=sys.stderr, flush=True)
+    if disabled is not None:
+        print(f"{tag('[graph-timing-plugin]')} {_BACKEND} graph capture disabled: "
+              f"{disabled}; triton.testing.do_bench kept (measurements still tracked)",
+              file=sys.stderr, flush=True)
+    else:
+        print(f"{tag('[graph-timing-plugin]')} {_BACKEND} has no graph capture API; "
+              "triton.testing.do_bench kept (measurements still tracked)", file=sys.stderr, flush=True)

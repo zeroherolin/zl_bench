@@ -188,3 +188,21 @@ def test_no_graph_ops_are_vendor_scoped(monkeypatch):
     assert gt._no_graph_reason("gru_data")
     assert gt._no_graph_reason("nested_from_padded_and_nested_example")
     assert gt._no_graph_reason("cudnn_ctc_loss")
+
+
+def test_mthreads_graph_capture_is_disabled():
+    assert "mthreads" in gt._NO_GRAPH_VENDORS
+    assert gt._NO_GRAPH_VENDORS["mthreads"]
+
+
+def test_configure_keeps_plain_do_bench_on_mthreads(monkeypatch):
+    import triton.testing
+
+    api = types.SimpleNamespace(MUSAGraph=object, graph=lambda g: None,
+                                synchronize=lambda: None)
+    monkeypatch.setattr(backends, "current",
+                        lambda: backends.Backend("mthreads", "musa", api=api))
+    monkeypatch.setattr(gt, "_BACKEND", None)
+    monkeypatch.setattr(triton.testing, "do_bench", lambda fn, **kw: 0.5)
+    gt.pytest_configure(None)
+    assert triton.testing.do_bench is gt._plain_do_bench

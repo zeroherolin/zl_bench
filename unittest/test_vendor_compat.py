@@ -115,3 +115,63 @@ def test_patch_linalg_cholesky_exclusion_adds_op(monkeypatch):
     assert Base()._cache_flush_exclusions() == ["other", "linalg_cholesky_ex"]
     assert vc.patch_linalg_cholesky_exclusion() is False
     assert Base()._cache_flush_exclusions() == ["other", "linalg_cholesky_ex"]
+
+
+def test_apply_mthreads_compat_routes_internal_sort_imports(monkeypatch):
+    def generic(*a, **k):
+        return "generic"
+
+    def vendor(*a, **k):
+        return "vendor"
+
+    mod = types.SimpleNamespace(sort=generic)
+    fake = types.SimpleNamespace(sort=vendor, sort_stable=vendor)
+
+    def fake_import(name):
+        if name == "flag_gems.ops._sparse_log_softmax":
+            return mod
+        raise ImportError(name)
+
+    monkeypatch.setattr(vc.importlib, "import_module", fake_import)
+    monkeypatch.setattr(vc, "_patch_mthreads_libdevice", lambda: [])
+    for name in (
+        "_patch_mthreads_sparse",
+        "_patch_mthreads_histogram",
+        "_patch_mthreads_quantize",
+        "_patch_mthreads_coalesce",
+        "_patch_mthreads_flash_attention",
+        "_patch_mthreads_embedding_bag",
+        "_patch_mthreads_missing_forward",
+        "_patch_mthreads_missing_native",
+        "_patch_mthreads_triton_gaps",
+        "_patch_mthreads_triton_launch_options",
+        "_patch_mthreads_bincount",
+        "_patch_mthreads_nested",
+        "_patch_mthreads_lcm",
+        "_patch_mthreads_mhc",
+        "_patch_mthreads_fp64",
+        "_patch_mthreads_ctc_fp64",
+        "_patch_mthreads_sparse_constructors",
+        "_patch_mthreads_sparse_out",
+        "_patch_mthreads_deep_gemm",
+    ):
+        monkeypatch.setattr(vc, name, lambda *a, **k: [])
+    applied = vc.apply_mthreads_compat(fake)
+    assert applied == ["flag_gems.ops._sparse_log_softmax.sort"]
+    assert mod.sort() == "vendor"
+    assert mod.sort._zl_vendor_fn is vendor
+    assert mod.sort.__name__ == "generic"
+    # already bound to the vendor implementation: no second wrapper
+    assert vc.apply_mthreads_compat(fake) == []
+
+
+def test_mthreads_paged_mqa_schedule_matches_mate_layout():
+    # 8192 -> 32 tiles, 1024 -> 4 tiles; 72 work units over 2 SMs (36 each).
+    rows = vc._mthreads_paged_mqa_schedule([8192, 1024, 8192, 1024], 64, 2)
+    assert rows == [[0, 0], [2, 0], [4, 0]]
+    # Fewer work units than SMs: idle SMs share the end sentinel.
+    rows = vc._mthreads_paged_mqa_schedule([64, 128, 256], 64, 5)
+    assert rows == [[0, 0], [1, 0], [2, 0], [3, 0], [3, 0], [3, 0]]
+    # 256 batches of 8192 -> 8192 tiles; 2 SMs get 4096 tiles each.
+    rows = vc._mthreads_paged_mqa_schedule([8192] * 256, 64, 2)
+    assert rows == [[0, 0], [128, 0], [256, 0]]

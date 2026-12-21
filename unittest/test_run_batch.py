@@ -148,6 +148,8 @@ def test_auto_op_lists_follow_the_backend():
     assert run_batch.op_list_names(["auto"], backends.detect("nvidia")) == ["hopper-common"]
     assert run_batch.op_list_names(["auto"], backends.detect("thead")) == [
         "ppu-common", "ppu-spec"]
+    assert run_batch.op_list_names(["auto"], backends.detect("mthreads")) == [
+        "mthreads-common", "mthreads-spec"]
     assert run_batch.op_list_names(["auto"], backends.detect("metax")) == [
         "metax-common", "metax-spec"]
     with pytest.raises(SystemExit):
@@ -160,11 +162,17 @@ def test_auto_op_lists_use_the_explicit_vendor(tmp_path, monkeypatch):
     monkeypatch.setattr(run_batch.backends, "current", lambda: backends.detect("nvidia"))
     nvidia = run_batch.resolve_selection(args, inv, vendor="nvidia")
     metax = run_batch.resolve_selection(args, inv, vendor="metax")
+    mthreads = run_batch.resolve_selection(args, inv, vendor="mthreads")
     assert any(c.key == "main:metax_linear_tuning_policy@linear" and c.mode == "cudagraph"
                for c in metax)
     assert not any(c.key == "main:metax_linear_tuning_policy@linear" for c in nvidia)
     assert any(c.key == "main:acos@acos" for c in nvidia)
     assert not any(c.key == "main:acos@acos" for c in metax)
+    assert any(c.key == "vllm:perf_fused_norm_rope_mthreads_vs_h100@fused_norm_rope"
+               for c in mthreads)
+    assert not any(c.key == "vllm:perf_fused_norm_rope_mthreads_vs_h100@fused_norm_rope"
+                   for c in nvidia)
+    assert any(c.key == "main:abs@abs" for c in mthreads)
 
 
 def test_committed_op_lists_are_unique_valid_and_not_dismissed():
@@ -175,6 +183,8 @@ def test_committed_op_lists_are_unique_valid_and_not_dismissed():
         "hopper-common": "nvidia",
         "ppu-common": "thead",
         "ppu-spec": "thead",
+        "mthreads-common": "mthreads",
+        "mthreads-spec": "mthreads",
         "metax-common": "metax",
         "metax-spec": "metax",
     }
@@ -199,13 +209,17 @@ def test_committed_op_lists_are_unique_valid_and_not_dismissed():
             assert row.get("collected") != "no", (name, key)
             assert key not in exact and (key[0], key[1]) not in loose, (name, key)
         list_keys[name] = set(keys)
-    for common, spec in (("ppu-common", "ppu-spec"), ("metax-common", "metax-spec")):
+    for common, spec in (
+            ("ppu-common", "ppu-spec"),
+            ("mthreads-common", "mthreads-spec"),
+            ("metax-common", "metax-spec")):
         assert not (list_keys[common] & list_keys[spec]), f"{common} overlaps {spec}"
 
 
 def test_committed_op_lists_select_from_the_inventory(tmp_path):
     inv = run_batch.load_inventory()
-    for name in ("hopper-common", "ppu-common", "ppu-spec", "metax-common", "metax-spec"):
+    for name in ("hopper-common", "ppu-common", "ppu-spec", "mthreads-common",
+                 "mthreads-spec", "metax-common", "metax-spec"):
         cases = run_batch.resolve_selection(_args(tmp_path, op_list=[name]), inv)
         assert cases, name
     spec = run_batch.resolve_selection(_args(tmp_path, op_list=["metax-spec"]), inv)
@@ -213,6 +227,10 @@ def test_committed_op_lists_select_from_the_inventory(tmp_path):
                for c in spec)
     ppu_spec = run_batch.resolve_selection(_args(tmp_path, op_list=["ppu-spec"]), inv)
     assert any(c.key == "main:mm_w8a8_int8_thead@mm_w8a8_int8" for c in ppu_spec)
+    mthreads_spec = run_batch.resolve_selection(
+        _args(tmp_path, op_list=["mthreads-spec"]), inv)
+    assert any(c.key == "vllm:perf_deep_gemm_fp8_o_proj_mthreads_vs_h100"
+                      "@deep_gemm_fp8_o_proj" for c in mthreads_spec)
 
 
 def test_metax_common_excludes_tests_skipped_on_metax(tmp_path):
@@ -678,6 +696,40 @@ def test_replay_dir(tmp_path):
     (tmp_path / "run.log").write_text("")
     assert run_batch.replay_dir(case, args) == tmp_path  # a single-op record
     assert run_batch.replay_dir(case, argparse.Namespace(replay_root=None)) is None
+
+
+def test_mthreads_common_excludes_skipped_and_dismissed_ops(tmp_path):
+    inv = run_batch.load_inventory()
+    keys = {c.key for c in run_batch.resolve_selection(
+        _args(tmp_path, op_list=["mthreads-common"]), inv)}
+    # every case skips on MTT (other-vendor/device gates, missing optional modules)
+    for key in (
+            "main:act_quant_perf@act_quant",
+            "main:cudnn_rnn_benchmark@cudnn_rnn",
+            "main:embedding_dense_backward@embedding_dense_backward",
+            "main:dswiglu@dswiglu",
+            "vllm:megapreattention_ppu@megapreattention"):
+        assert key not in keys
+    # MTT stack limits are dismissed with vendor=mthreads and stay out of mthreads-common
+    for key in (
+            "vllm:flash_mla_sparse_fwd_w8a8@flash_mla_sparse_fwd_w8a8",
+            "vllm:gdn_w8a16@gdn_w8a16",
+            "vllm:kda_recoverssm_verify@kda_recoverssm_verify",
+            "vllm:mamba_mixer2@mamba_mixer2",
+            "vllm:mamba_mixer2_032@mamba_mixer2",
+            "vllm:perf_fp8_einsum_gems_vs_vllm@fp8_einsum",
+            "vllm:quantize_and_insert_k_cache@quantize_and_insert_k_cache",
+            "vllm:run_kda_projection_overlap@run_kda_projection_overlap"):
+        assert key not in keys
+    # partial skip and fixed MTT failures remain measurable
+    for key in (
+            "main:perf_mode@mode",
+            "main:lcm@lcm",
+            "main:nested_tensor_size@nested_tensor_size",
+            "vllm:indexer_k_quant_and_cache_benchmark@indexer_k_quant_and_cache",
+            "vllm:fp8_fp4_paged_mqa_logits@fp8_fp4_paged_mqa_logits",
+            "vllm:perf_w8a8_block_fp8_matmul_deepgemm@blas_perf_parallel"):
+        assert key in keys
 
 
 def test_ppu_common_excludes_skipped_and_dismissed_ops(tmp_path):
