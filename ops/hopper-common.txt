@@ -2,8 +2,8 @@
 # One [repo:]op[@op_file] per line; pass with --ops-file or --op-list NAME.
 # Generated from the pinned-commit inventory (dismiss/marked_skip/collected=no applied).
 # Tests gated to other platforms (other vendors or non-CUDA devices) or always
-# skipped on NVIDIA Hopper are left out; PPU-only and MetaX-only tests are in
-# ppu-spec.txt and metax-spec.txt.
+# skipped on NVIDIA Hopper are left out; PPU-only, MTT-only and MetaX-only tests are in
+# ppu-spec.txt, mthreads-spec.txt and metax-spec.txt.
 # Shapes are shared with all backends.
 
 main:Concat@Concat

@@ -25,11 +25,11 @@ This layer only orchestrates:
 - replay: --replay-root points at an earlier batch dir and passes
   REPLAY_FROM=<root>/<repo>/<op> per op, same semantics as single-op replay;
 - idle devices: before each op starts, the idle probe (nvidia-smi on NVIDIA,
-  mx-smi on MetaX, ppu-smi on PPU) must show no other process on its device
-  (--busy-gpu wait, the default; warn or ignore to relax it), since a neighbour
-  on the same device skews both the timing and the autotune choices. Other
-  vendors have no idle probe yet: the check is skipped with one warning. NVIDIA
-  device numbers follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
+  ppu-smi on PPU, mthreads-gmi on MTT, mx-smi on MetaX) must show no other
+  process on its device (--busy-gpu wait, the default; warn or ignore to relax
+  it), since a neighbour on the same device skews both the timing and the
+  autotune choices. Hygon has no idle probe yet: the check is skipped with one
+  warning. NVIDIA device numbers follow nvidia-smi (CUDA_DEVICE_ORDER=PCI_BUS_ID).
 
 Outputs: <batch>/ops_status.csv (one row per op the batch dir holds, also those
 an earlier invocation ran) and summary.csv (one row per result-table row,
@@ -52,6 +52,7 @@ import argparse
 import csv
 import hashlib
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -413,7 +414,7 @@ def visible_gpus(arg: Optional[str], backend=None) -> List[str]:
 
 def _smi(args: List[str]) -> Optional[str]:
     if backends.current().vendor != "nvidia":
-        return None  # nvidia-smi query; MetaX has _mxsmi, PPU has _ppusmi below
+        return None  # nvidia-smi query; MetaX/PPU/MTT have their helpers below
     try:
         return subprocess.run(["nvidia-smi", *args], text=True, capture_output=True,
                               timeout=30, check=True).stdout
@@ -438,6 +439,17 @@ def _mxsmi(args: List[str]) -> Optional[str]:
         return None
     try:
         return subprocess.run(["mx-smi", *args], text=True, capture_output=True,
+                              timeout=30, check=True).stdout
+    except Exception:
+        return None
+
+
+def _mthreadsgmi(args: List[str]) -> Optional[str]:
+    """mthreads-gmi output on MTT, or None when it cannot be queried."""
+    if backends.current().vendor != "mthreads":
+        return None
+    try:
+        return subprocess.run(["mthreads-gmi", *args], text=True, capture_output=True,
                               timeout=30, check=True).stdout
     except Exception:
         return None
@@ -477,6 +489,45 @@ def parse_metax_memory(text: str) -> Dict[str, int]:
         if number.isdigit() and unit.strip().upper() == "KB":
             out[gpu] = int(number) // 1024
     return out
+
+
+def parse_mthreads_memory(text: str) -> Optional[int]:
+    """Used MiB from `mthreads-gmi -q -d MEMORY -i <gpu>`."""
+    lines = text.splitlines()
+    candidates = []
+    for index, line in enumerate(lines):
+        if "FB Memory Usage" in line:
+            candidates.extend(lines[index + 1:index + 4])
+    if not candidates:
+        candidates = lines
+    for line in candidates:
+        key, sep, value = line.strip().partition(":")
+        if not sep or key.strip().lower() != "used":
+            continue
+        match = re.search(r"\d+", value)
+        if match is None:
+            continue
+        used = int(match.group())
+        rest = value[match.end():].strip()
+        unit = rest.split()[0].upper() if rest else "MIB"
+        if unit in ("KB", "KIB"):
+            return used // 1024
+        if unit in ("GB", "GIB"):
+            return used * 1024
+        return used
+    return None
+
+
+def _mthreads_gpu_users(gpu: str) -> Optional[List[str]]:
+    text = _mthreadsgmi(["-q", "-d", "MEMORY", "-i", gpu])
+    if text is None:
+        return None
+    used = parse_mthreads_memory(text)
+    if used is None:
+        return None
+    if used >= BUSY_MEMORY_MIB:
+        return [f"{used} MiB in use by processes not visible here"]
+    return []
 
 
 def _metax_gpu_users(gpu: str) -> Optional[List[str]]:
@@ -543,6 +594,8 @@ def gpu_users(gpu: str) -> Optional[List[str]]:
         return _metax_gpu_users(gpu)
     if backends.current().vendor == "thead":
         return _thead_gpu_users(gpu)
+    if backends.current().vendor == "mthreads":
+        return _mthreads_gpu_users(gpu)
     # -i asks about this GPU only: a query over all GPUs of a busy 8-GPU box takes
     # several seconds, and it is made before every run.
     gpus = _smi(["--query-gpu=index,uuid,memory.used", "--format=csv,noheader,nounits", "-i", gpu])

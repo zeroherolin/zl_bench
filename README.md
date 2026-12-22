@@ -52,10 +52,10 @@ Environments used for validation: NVIDIA Hopper (`H20-3e`; CUDA 13.0, PyTorch 2.
 | NVIDIA Hopper | `nvidia` | validated on `H20-3e` |
 | PPU ZW810E | `thead` | validated on PPU-ZW810E |
 | MTT S5000 | `mthreads` | validated on MTT S5000 |
-| MetaX C550 | `metax` | validated |
+| MetaX C550 | `metax` | validated on MetaX C550 |
 | HCU BW1000 | `hygon` | pending |
 
-  The idle probe covers NVIDIA (`nvidia-smi`), PPU (`ppu-smi`) and MetaX (`mx-smi`); the other target platforms warn once and proceed.
+  The idle probe covers NVIDIA (`nvidia-smi`), PPU (`ppu-smi`), MTT (`mthreads-gmi`) and MetaX (`mx-smi`); Hygon warns once and proceeds.
 - Python 3.10+, PyTorch, and a FlagTree build of Triton 3.6.
 - Checkouts of FlagGems and/or FlagGems-vllm.
 
@@ -77,7 +77,7 @@ To test an uninstalled FlagTree build, prepend its `python/` directory: `PYTHONP
 
 ## Quick start
 
-Check that the device is idle (`nvidia-smi` on NVIDIA, `ppu-smi` on PPU, `mx-smi` on MetaX), then run one op in record mode:
+Check that the device is idle (`nvidia-smi` on NVIDIA, `ppu-smi` on PPU, `mthreads-gmi` on MTT, `mx-smi` on MetaX), then run one op in record mode:
 
 ```bash
 cd zl_bench
@@ -169,7 +169,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - Each op runs in its own process with its own dir. `--op-timeout` defaults to 1800 s; failures and signal kills retry up to twice; `--resume` reuses PASS/SKIP ops.
 - With `--dtypes`, unsupported dtypes rerun without the filter; other failures without a SUCCESS row get one final unfiltered run.
 - `ops_status.csv` notes count `no_graph_rows`, `replay_fallback`, `graph_oom_retry` and flag `shape_keys_unused` / `ir_dump_failed`.
-- On NVIDIA, PPU and MetaX, an op waits until its GPU is idle (`--busy-gpu wait`); the other target platforms warn once and proceed. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
+- On NVIDIA, PPU, MTT and MetaX, an op waits until its GPU is idle (`--busy-gpu wait`); Hygon warns once and proceeds. Batch numbers are a screen: confirm suspects with repeated-measures A/B ([parallel sweep](docs/design.md#parallel-sweep)).
 - Reference screen (7×H20, `bfloat16`): 1876 ops in 5 h 55 min (38 GPU-hours), PASS 1822 / SKIP 54; the current inventory selects 2200 ops with `--all` on NVIDIA (`hopper-common` list: 2141; PPU `auto`: 2044; MTT `auto`: 2010; MetaX `auto`: 1901).
 
 ### Parallel autotune sweep
@@ -252,7 +252,7 @@ runs/<op>_<timestamp>/
    ```
 
    Renamed keys are moved to `shape/*.unmatched.yaml`; map them back or delete them.
-3. Run a full screen; failures that persist under upstream's own pytest go to `ops/dismiss.txt` with reason and date. Entries use the same `[repo:]op[@op_file]` format as the operator lists; a trailing `vendor=<platform>` (for example `main:glu@glu vendor=metax`) limits an entry to one platform, while entries without it apply to every platform. Update [Tested versions](#tested-versions) and the reference screen afterwards.
+3. Run a full screen; failures that persist under upstream's own pytest go to `ops/dismiss.txt` with the reason. Entries use the same `[repo:]op[@op_file]` format as the operator lists; a trailing `vendor=<platform>` (for example `main:glu@glu vendor=metax`) limits an entry to one platform, while entries without it apply to every platform. Update [Tested versions](#tested-versions) and the reference screen afterwards.
 
 ## FAQ
 

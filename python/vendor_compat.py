@@ -608,12 +608,13 @@ def _patch_mthreads_sparse() -> list:
     if orig_to is not None and not getattr(orig_to, "_zl_mthreads_csc", False):
         def to(self, *args, **kwargs):
             result = orig_to(self, *args, **kwargs)
-            if self.layout is torch.sparse_csc:
+            if self.layout in (torch.sparse_csc, torch.sparse_bsc):
                 ccol = getattr(self, "_zl_mthreads_ccol", None)
                 row = getattr(self, "_zl_mthreads_row", None)
                 if ccol is not None and result is not self:
                     result._zl_mthreads_ccol = ccol.to(result.device)
-                    result._zl_mthreads_row = row.to(result.device)
+                    if row is not None:
+                        result._zl_mthreads_row = row.to(result.device)
             return result
 
         to._zl_mthreads_csc = True
@@ -1654,6 +1655,7 @@ def _patch_mthreads_embedding_bag(flag_gems) -> list:
         return original(weight, *args, **kwargs)
 
     proxy = _MThreadsOpPacketProxy(original, _embedding_bag)
+    proxy.default = _embedding_bag
     proxy._zl_mthreads_embedding_bag = True
     namespace._embedding_bag = proxy
     return ["torch.ops.aten._embedding_bag(non-fp32)"]

@@ -52,10 +52,10 @@ zl_bench 会 monkeypatch 上游内部实现，与验证过的版本绑定：
 | NVIDIA Hopper | `nvidia` | 已在 `H20-3e` 验证 |
 | PPU ZW810E | `thead` | 已在 `PPU-ZW810E` 验证 |
 | MTT S5000 | `mthreads` | 已在 MTT S5000 验证 |
-| MetaX C550 | `metax` | 已验证 |
+| MetaX C550 | `metax` | 已在 MetaX C550 验证 |
 | HCU BW1000 | `hygon` | 待适配 |
 
-  空闲探测支持 NVIDIA（`nvidia-smi`）、PPU（`ppu-smi`）与 MetaX（`mx-smi`）；其他目标平台打印一次警告后继续。
+  空闲探测支持 NVIDIA（`nvidia-smi`）、PPU（`ppu-smi`）、MTT（`mthreads-gmi`）与 MetaX（`mx-smi`）；Hygon 打印一次警告后继续。
 - Python 3.10+、PyTorch，以及 FlagTree 构建的 Triton 3.6。
 - FlagGems 和/或 FlagGems-vllm 源码。
 
@@ -77,7 +77,7 @@ pip install -e FlagGems-vllm --no-deps
 
 ## 快速开始
 
-先确认设备空闲（NVIDIA 上为 `nvidia-smi`，PPU 上为 `ppu-smi`，MetaX 上为 `mx-smi`），再以 record 模式跑一个算子：
+先确认设备空闲（NVIDIA 上为 `nvidia-smi`，PPU 上为 `ppu-smi`，MTT 上为 `mthreads-gmi`，MetaX 上为 `mx-smi`），再以 record 模式跑一个算子：
 
 ```bash
 cd zl_bench
@@ -169,7 +169,7 @@ python python/run_batch.py --ops-file my_ops.txt --replay-root runs/batch_xxx
 - 每个算子独立进程、独立目录。`--op-timeout` 默认 1800 秒；失败和信号终止最多重试两次；`--resume` 复用 PASS/SKIP 算子。
 - 使用 `--dtypes` 时，不支持的 dtype 会去掉过滤重跑；没有 SUCCESS 行的其他失败会做一次不限 dtype 的救援重跑。
 - `ops_status.csv` 备注统计 `no_graph_rows`、`replay_fallback`、`graph_oom_retry`，并标记 `shape_keys_unused` / `ir_dump_failed`。
-- NVIDIA、PPU 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；其他目标平台警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
+- NVIDIA、PPU、MTT 与 MetaX 上算子会等待其 GPU 空闲（`--busy-gpu wait`）；Hygon 警告一次后继续。批量数字只作筛查，可疑结果用重复测量 A/B 确认（见[多卡并行 sweep](docs/design.zh-CN.md#多卡并行-sweep)）。
 - 参考筛查（7×H20，`bfloat16`）：1876 个算子，5 小时 55 分（38 GPU 小时），PASS 1822 / SKIP 54；当前清单在 NVIDIA 上 `--all` 选出 2200 个算子（`hopper-common` 列表 2141；PPU `auto` 2044；MTT `auto` 2010；MetaX `auto` 1901）。
 
 ### 多设备并行 autotune sweep
@@ -252,7 +252,7 @@ runs/<op>_<timestamp>/
    ```
 
    改名的 key 会移到 `shape/*.unmatched.yaml`，人工映射回去或删除。
-3. 重跑全量筛查；在上游自带 pytest 下仍失败的算子按原因和日期记入 `ops/dismiss.txt`。条目格式与算子列表相同（`[repo:]op[@op_file]`），行尾加 `vendor=<平台>`（例如 `main:glu@glu vendor=metax`）表示仅对该平台生效，不加则对所有平台生效。之后更新[测试版本](#测试版本)和参考筛查数据。
+3. 重跑全量筛查；在上游自带 pytest 下仍失败的算子按原因记入 `ops/dismiss.txt`。条目格式与算子列表相同（`[repo:]op[@op_file]`），行尾加 `vendor=<平台>`（例如 `main:glu@glu vendor=metax`）表示仅对该平台生效，不加则对所有平台生效。之后更新[测试版本](#测试版本)和参考筛查数据。
 
 ## 常见问题
 

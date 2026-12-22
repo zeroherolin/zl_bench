@@ -354,6 +354,42 @@ PPU_GPUS = "0, GPU-aaa, 11\n1, GPU-bbb, 1200\n"
 PPU_APPS = "GPU-bbb, 4242, , 1024\n"
 
 
+MTT_MEM = """==============mthreads-gmi LOG==============
+GPU 00000000:01:00.0
+FB Memory Usage
+    Total : 16384 MiB
+    Used  : 1200 MiB
+    Free  : 15184 MiB
+"""
+
+
+def test_mthreads_probe_output_parsing():
+    assert run_batch.parse_mthreads_memory(MTT_MEM) == 1200
+    assert run_batch.parse_mthreads_memory(
+        "FB Memory Usage\nTotal : 1 GiB\nUsed : 2 GiB\n") == 2048
+    assert run_batch.parse_mthreads_memory("no memory block") is None
+
+
+def test_gpu_users_uses_mthreads_gmi_on_mthreads(monkeypatch):
+    monkeypatch.setattr(backends, "_CURRENT", backends.detect("mthreads"))
+    asked = []
+
+    def fake(args):
+        asked.append(args)
+        gpu = args[args.index("-i") + 1]
+        if gpu == "0":
+            return MTT_MEM.replace("1200", "10")
+        if gpu == "1":
+            return MTT_MEM
+        return None
+
+    monkeypatch.setattr(run_batch, "_mthreadsgmi", fake)
+    assert run_batch.gpu_users("0") == []
+    assert run_batch.gpu_users("1") == ["1200 MiB in use by processes not visible here"]
+    assert run_batch.gpu_users("2") is None
+    assert all(args[:4] == ["-q", "-d", "MEMORY", "-i"] for args in asked)
+
+
 def test_gpu_users_uses_ppu_smi_on_thead(monkeypatch):
     monkeypatch.setattr(backends, "_CURRENT", backends.detect("thead"))
 
