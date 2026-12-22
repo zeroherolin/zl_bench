@@ -265,6 +265,9 @@ class Runner:
             work.put(it)
         done = [0]
         t0 = time.time()
+        wrepo = max((len(c.repo) for c, _ in items), default=4)
+        wname = max((len(c.run_name) for c, _ in items), default=1)
+        wdev = max((len(str(g)) for g in gpus), default=1)
 
         def worker(gpu: str) -> None:
             while not run_batch.stopping():
@@ -293,12 +296,13 @@ class Runner:
                         self.touched.add(batch)
                         if row["status"] in ("FAIL", "TIMEOUT"):
                             self.failed.append(f"{case.repo}:{case.run_name} r{k}{side}")
-                    line.append(f"{side}:{row['status']}/{int(row['elapsed_ms']) // 1000}s"
+                    line.append(f"{side}:{row['status']:<7}/{int(row['elapsed_ms']) // 1000:>4}s"
                                 + (f"({row['notes']})" if row["notes"] else ""))
                 with self.lock:
                     done[0] += 1
-                    print(f"  ({done[0]:>4}/{len(items)}) r{k:<3} [gpu{gpu}] "
-                          f"{case.repo}:{case.run_name}  " + "  ".join(line), flush=True)
+                    print(f"  ({done[0]:>4}/{len(items)}) r{k:<3} [gpu{gpu:<{wdev}}] "
+                          f"{case.repo:<{wrepo}}:{case.run_name:<{wname}}  "
+                          + "  ".join(line), flush=True)
 
         if not run_batch.run_workers([lambda g=g: worker(g) for g in gpus[:len(items)]]):
             self.interrupted = True

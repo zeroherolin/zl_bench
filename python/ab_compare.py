@@ -131,7 +131,7 @@ def _fallback(run_dir: Path) -> bool:
 # ---------------- single comparison ----------------
 
 def compare_pair(a_dir: Path, b_dir: Path, label: str, thr: float,
-                 verbose: bool) -> Optional[Tuple[float, int]]:
+                 verbose: bool, label_width: int = 60) -> Optional[Tuple[float, int]]:
     a, b = load_rows(a_dir), load_rows(b_dir)
     keys = [k for k in a if k in b]
     if not keys:
@@ -139,7 +139,7 @@ def compare_pair(a_dir: Path, b_dir: Path, label: str, thr: float,
     ratios = [a[k][0] / b[k][0] for k in keys]
     gm = ab_stats.geomean(ratios)
     flag = "  [replay_fallback]" if _fallback(b_dir) else ""
-    print(f"{label:60s} rows={len(keys):4d} geomean={gm:.3f} "
+    print(f"{label:{label_width}s} rows={len(keys):4d} geomean={gm:.3f} "
           f"min={min(ratios):.3f} max={max(ratios):.3f}{flag}")
     if verbose:
         for k, r in zip(keys, ratios, strict=True):
@@ -155,10 +155,12 @@ def single(args: argparse.Namespace) -> None:
             sys.exit("no SUCCESS rows to pair")
         return
     results = []
-    for b_dir in sorted(d for d in args.b.glob("*/*") if (d / "run.log").is_file()):
+    b_dirs = sorted(d for d in args.b.glob("*/*") if (d / "run.log").is_file())
+    labels = [f"{d.parent.name}:{d.name}" for d in b_dirs]
+    label_width = max([60] + [len(label) for label in labels])
+    for b_dir, label in zip(b_dirs, labels, strict=True):
         a_dir = args.a / b_dir.parent.name / b_dir.name
-        r = compare_pair(a_dir, b_dir, f"{b_dir.parent.name}:{b_dir.name}", args.min,
-                         not args.quiet)
+        r = compare_pair(a_dir, b_dir, label, args.min, not args.quiet, label_width)
         if r:
             results.append(r)
     if not results:
@@ -505,7 +507,8 @@ def report(results: List[Result], labels: Dict[str, str], manifest: dict,
     for r in tested:
         by_op[r.row.run].append(r)
     if not quiet and by_op:
-        print(f"\n{'op':56s} {'rows':>5} {'faster':>7} {'slower':>7} {'same':>6} {'undec':>6}"
+        op_width = max([56] + [len(labels.get(run, run)) for run in by_op])
+        print(f"\n{'op':{op_width}s} {'rows':>5} {'faster':>7} {'slower':>7} {'same':>6} {'undec':>6}"
               f" {'fastest':>8} {'slowest':>8}")
         for run, rs in sorted(by_op.items()):
             v = defaultdict(int)
@@ -522,7 +525,7 @@ def report(results: List[Result], labels: Dict[str, str], manifest: dict,
                 flags.append("failed_side")
             fast_s = _pct(fast) if fast is not None else "-"
             slow_s = _pct(slow) if slow is not None else "-"
-            print(f"{labels.get(run, run):56s} {len(rs):5d} {v['faster']:7d} {v['slower']:7d}"
+            print(f"{labels.get(run, run):{op_width}s} {len(rs):5d} {v['faster']:7d} {v['slower']:7d}"
                   f" {v['same']:6d} {v['undecided']:6d} {fast_s:>8} {slow_s:>8}"
                   + (f"  [{', '.join(flags)}]" if flags else ""))
             if verbose:

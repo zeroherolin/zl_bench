@@ -1068,6 +1068,8 @@ def main() -> None:
     previous = {f"{r['repo']}:{r['op']}@{r['op_file']}": r
                     for r in batch_summary.read_table(status_csv)}
     wname = max((len(c.run_name) for c in cases), default=8)
+    wrepo = max((len(c.repo) for c in cases), default=4)
+    wdev = max((len(str(g)) for g in gpus), default=1)
 
     def flush_status() -> None:
         rows = status_rows(cases, results, previous, batch_dir)
@@ -1098,9 +1100,9 @@ def main() -> None:
                 results[case.key] = row
                 flush_status()
                 print(f"  ({len(results):>4}/{len(cases)})  {row['status']:<7} "
-                      f"{row['elapsed_ms']:>8}ms  rows={row['rows_success']}/"
-                      f"{row['rows_total']:<4} {case.repo}:{case.run_name:<{wname}} "
-                      f"[dev{gpu}]"
+                      f"{row['elapsed_ms']:>8}ms  rows={row['rows_success']:>4}/"
+                      f"{row['rows_total']:<4} {case.repo:<{wrepo}}:{case.run_name:<{wname}} "
+                      f"[dev{gpu:<{wdev}}]"
                       + (f"  {row['notes']}" if row["notes"] else ""),
                       flush=True)
 
