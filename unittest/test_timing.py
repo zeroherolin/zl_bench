@@ -1,4 +1,5 @@
 import contextlib
+import sys
 import types
 
 import pytest
@@ -196,13 +197,18 @@ def test_mthreads_graph_capture_is_disabled():
 
 
 def test_configure_keeps_plain_do_bench_on_mthreads(monkeypatch):
-    import triton.testing
+    triton = types.ModuleType("triton")
+    testing = types.ModuleType("triton.testing")
+    testing.do_bench = lambda fn, **kw: 0.5
+    testing.do_bench_cudagraph = lambda fn, **kw: 0.5
+    triton.testing = testing
+    monkeypatch.setitem(sys.modules, "triton", triton)
+    monkeypatch.setitem(sys.modules, "triton.testing", testing)
 
     api = types.SimpleNamespace(MUSAGraph=object, graph=lambda g: None,
                                 synchronize=lambda: None)
     monkeypatch.setattr(backends, "current",
                         lambda: backends.Backend("mthreads", "musa", api=api))
     monkeypatch.setattr(gt, "_BACKEND", None)
-    monkeypatch.setattr(triton.testing, "do_bench", lambda fn, **kw: 0.5)
     gt.pytest_configure(None)
-    assert triton.testing.do_bench is gt._plain_do_bench
+    assert testing.do_bench is gt._plain_do_bench
